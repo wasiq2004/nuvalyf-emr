@@ -20,7 +20,8 @@ async function freshCode(email: string): Promise<string> {
 /** Sets up two-step sign-in on the setup page, as a person with an authenticator app would. */
 export async function enrolTwoStep(page: Page, email: string, landing: string) {
   await page.getByRole("button", { name: "Set up two-step sign-in" }).click();
-  const secret = (await page.getByLabel("Setup key").innerText()).replace(/\s/g, "");
+  // The key sits in the collapsed "Can't scan it?" panel, so read its text, not what is rendered.
+  const secret = ((await page.getByLabel("Setup key").textContent()) ?? "").replace(/\s/g, "");
   secrets.set(email, { secret, lastStep: totpStep(Date.now()) });
   await page.getByLabel("2. Enter the 6-digit code it now shows").fill(totpCode(secret, Date.now()));
   await page.getByRole("button", { name: "Turn on two-step sign-in" }).click();

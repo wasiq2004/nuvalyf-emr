@@ -1,8 +1,8 @@
 "use client";
 
-// Setting up two-step sign-in: show the key (and a link that opens the
-// authenticator app on a phone), take one code to prove it was added, then
-// show the recovery codes once.
+// Setting up two-step sign-in: show a QR code to scan (with the key to type
+// and a link that opens the authenticator app as fallbacks), take one code to
+// prove it was added, then show the recovery codes once.
 import { useState } from "react";
 import { toast } from "sonner";
 import { Copy, Download, Loader2, ShieldCheck, Smartphone } from "lucide-react";
@@ -11,7 +11,8 @@ import { inputClass } from "@/components/app/form";
 import type { ActionResult } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
 
-type Begin = (input: Record<string, never>) => Promise<ActionResult<{ secret: string; uri: string }>>;
+type Setup = { secret: string; uri: string; qr: string };
+type Begin = (input: Record<string, never>) => Promise<ActionResult<Setup>>;
 type Finish = (input: { code: string }) => Promise<ActionResult<{ recoveryCodes: string[] }>>;
 
 const grouped = (secret: string) => secret.match(/.{1,4}/g)?.join(" ") ?? secret;
@@ -59,7 +60,7 @@ export function RecoveryCodes({ codes, onDone, doneLabel = "I have saved them" }
 }
 
 export function TwoStepSetup({ begin, finish, onDone }: { begin: Begin; finish: Finish; onDone: () => void }) {
-  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [setup, setSetup] = useState<Setup | null>(null);
   const [code, setCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,13 +109,28 @@ export function TwoStepSetup({ begin, finish, onDone }: { begin: Begin; finish: 
     >
       <ol className="space-y-4 text-sm text-zinc-700 dark:text-zinc-300">
         <li>
-          <p className="font-medium">1. In your authenticator app, add an account and choose &ldquo;Enter a setup key&rdquo;. Type this key:</p>
-          <p className="mt-2 select-all rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-center font-mono text-base tracking-wider dark:border-zinc-800 dark:bg-zinc-900" aria-label="Setup key">
-            {grouped(setup.secret)}
-          </p>
-          <p className="mt-2 text-xs text-zinc-500">
-            On this phone? <a href={setup.uri} className="font-medium text-(--accent-text) hover:underline">Open it in the authenticator app</a>. The key is time-based, 6 digits.
-          </p>
+          <p className="font-medium">1. In your authenticator app, tap + (add an account) and scan this QR code:</p>
+          <div className="mt-3 flex justify-center">
+            {/* A data URL drawn on the server; next/image adds nothing for it. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={setup.qr}
+              alt="QR code to add NuvaLyf to your authenticator app"
+              width={208}
+              height={208}
+              className="h-52 w-52 rounded-xl border border-zinc-200 bg-white dark:border-zinc-700"
+            />
+          </div>
+          <details className="mt-3 rounded-xl border border-zinc-200 px-4 py-3 dark:border-zinc-800">
+            <summary className="cursor-pointer text-sm font-medium">Can&rsquo;t scan it? Enter a key instead</summary>
+            <p className="mt-2 text-xs text-zinc-500">In the app, choose &ldquo;Enter a setup key&rdquo; and type:</p>
+            <p className="mt-2 select-all rounded-lg bg-zinc-50 px-3 py-2 text-center font-mono text-base tracking-wider dark:bg-zinc-900" aria-label="Setup key">
+              {grouped(setup.secret)}
+            </p>
+            <p className="mt-2 text-xs text-zinc-500">
+              On this phone? <a href={setup.uri} className="font-medium text-(--accent-text) hover:underline">Open it in the authenticator app</a>. The key is time-based, 6 digits.
+            </p>
+          </details>
         </li>
         <li>
           <label className="block font-medium" htmlFor="two-step-code">

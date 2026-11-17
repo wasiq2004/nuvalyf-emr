@@ -119,7 +119,7 @@ An independent review of the whole codebase against the guarantees above found t
 - **`style-src 'unsafe-inline'`** is required by React style attributes and UI libraries. Script injection is still blocked by the nonce.
 - **Searchable patient data** (names, phone numbers, diagnoses, prescriptions, lab values) is protected by disk encryption, not by the application. Encrypting it in the application would break search, duplicate checks, billing and reports.
 - **Two-step sign-in is optional for roles other than Clinic Admin.** A clinic that wants it for everyone can ask staff to turn it on; a per-clinic setting to require it is not built yet.
-- **The setup page shows the key to type, not a QR code.** No QR library is bundled; the `otpauth://` link opens the authenticator app directly on a phone.
+- **The setup page shows a QR code to scan**, drawn on the server as SVG (`qrcode` package, `lib/auth/totp-qr.ts`) and sent as a `data:` image, so no QR library reaches the browser. The key to type and the `otpauth://` link remain as fallbacks. The QR holds the same secret as the key, so the setup page should not be shown to anyone else.
 - **Lab documents keep a SHA-256 of the plain file**, used to refuse the same file twice. It reveals only whether a known file is stored.
 - **An external security audit** (CERT-In empanelled, a WASA for ABDM) has not been done. Everything above is the team's own testing.
 - **Patient portal** is hidden (decision D1). It needs its own review before it is switched on.

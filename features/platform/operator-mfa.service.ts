@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Queryable } from "@/lib/db";
 import { operators } from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
+import { otpauthQr } from "@/lib/auth/totp-qr";
 import { MFA_OFF, confirmEnrollment, regenerateRecoveryCodes, startEnrollment, type MfaRow } from "@/features/auth/mfa";
 
 async function row(db: Queryable, id: string): Promise<MfaRow & { email: string }> {
@@ -27,7 +28,7 @@ export async function beginOperatorMfaSetup(db: Queryable, id: string) {
   if (r.mfaEnabledAt) throw new AppError("Two-step sign-in is already on.");
   const { secret, uri, update } = startEnrollment(r.email);
   await db.update(operators).set({ ...update, updatedAt: new Date() }).where(eq(operators.id, id));
-  return { secret, uri };
+  return { secret, uri, qr: await otpauthQr(uri) };
 }
 
 export async function finishOperatorMfaSetup(db: Queryable, id: string, code: string, now = new Date()) {
