@@ -2,13 +2,14 @@ import Link from "next/link";
 import { forbidden, notFound } from "next/navigation";
 import { z } from "zod";
 import { asc, eq } from "drizzle-orm";
-import { ArrowLeft, Truck } from "lucide-react";
+import { ArrowLeft, ReceiptText, Truck } from "lucide-react";
 import { DetailList, EmptyState, PageHeader, PageShell, Panel } from "@/components/app/page";
 import { DataTable } from "@/components/app/data-table";
+import { ButtonLink } from "@/components/app/buttons";
 import { StatusBadge } from "@/components/app/status-badge";
 import { can, recordDenied, requireClinic } from "@/lib/auth/clinic-session";
 import { withClinic } from "@/lib/db";
-import { drugs } from "@/lib/db/schema";
+import { drugs, purchaseBills } from "@/lib/db/schema";
 import { formatDateTime } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 import { getClinicSettings } from "@/features/settings/settings.service";
@@ -30,7 +31,8 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
     const order = await getOrder(tx, id);
     if (!order) return null;
     const drugOptions = order.status === "draft" ? await tx.select({ id: drugs.id, name: drugs.name }).from(drugs).where(eq(drugs.isActive, true)).orderBy(asc(drugs.name)) : [];
-    return { order, drugOptions, currency: (await getClinicSettings(tx, ctx.clinicId)).currency };
+    const [bill] = await tx.select({ id: purchaseBills.id, number: purchaseBills.number }).from(purchaseBills).where(eq(purchaseBills.purchaseOrderId, order.id)).limit(1);
+    return { order, drugOptions, bill: bill ?? null, currency: (await getClinicSettings(tx, ctx.clinicId)).currency };
   });
   if (!data) notFound();
   const { order } = data;
@@ -57,6 +59,16 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
             {can(ctx, "purchase:approve") && order.status === "submitted" && order.createdBy !== ctx.userId && <DecideOrderButtons orderId={order.id} />}
             {can(ctx, "stock:manage") && order.status === "approved" && (
               <ReceiveOrderDialog orderId={order.id} items={order.items.map((i) => ({ id: i.id, drugName: i.drugName, quantity: i.quantity, unitCost: i.unitCost }))} />
+            )}
+            {can(ctx, "stock:manage") && ["approved", "received"].includes(order.status) && !data.bill && (
+              <ButtonLink href={`/pharmacy/purchases/bills/new?order=${order.id}`} variant="secondary">
+                <ReceiptText className="h-4 w-4" /> Enter the supplier bill
+              </ButtonLink>
+            )}
+            {data.bill && (
+              <ButtonLink href={`/pharmacy/purchases/bills/${data.bill.id}`} variant="secondary">
+                <ReceiptText className="h-4 w-4" /> Bill {data.bill.number}
+              </ButtonLink>
             )}
           </>
         }

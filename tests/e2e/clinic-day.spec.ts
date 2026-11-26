@@ -102,12 +102,12 @@ test("Clinic Admin sets up services, staff and a schedule", async () => {
 
   await page.goto("/settings/schedules");
   await page.getByRole("link", { name: "Edit" }).first().click();
-  // Every day 08:00-22:00 so the test can book whatever day it runs.
+  // Every day, all day, so the test can book whatever day and hour it runs.
   for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]) {
     const row = page.locator("div.rounded-2xl", { has: page.getByText(day, { exact: true }) }).first();
     await row.getByRole("button", { name: "Add hours" }).click();
-    await row.getByLabel(`${day} start`).fill("08:00");
-    await row.getByLabel(`${day} end`).fill("22:00");
+    await row.getByLabel(`${day} start`).fill("00:00");
+    await row.getByLabel(`${day} end`).fill("23:59");
   }
   await page.getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByText("Schedule saved")).toBeVisible();
@@ -390,6 +390,19 @@ test("Clinic Admin edits the medicine list, and reads consultations without writ
   await expect(page.getByText("Sore throat and fever for two days")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Private note" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add amendment" })).toHaveCount(0);
+
+  // The clinic connects its own AI accounts (placeholders: no photo is read in the tests).
+  // The keys are never shown again, only their last 4 characters.
+  await page.goto("/settings/ai");
+  await expect(page.getByText("Not connected")).toHaveCount(2);
+  await page.getByLabel("OpenAI API key").fill("sk-e2e-placeholder-not-a-real-key-0001");
+  await page.getByLabel("Gemini API key").fill("AIza-e2e-placeholder-not-a-real-key-0002");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("AI settings saved")).toBeVisible();
+  await expect(page.getByText("Connected · …0001")).toBeVisible();
+  await expect(page.getByText("Connected · …0002")).toBeVisible();
+  await expect(page.getByLabel("OpenAI API key")).toHaveValue("");
+  await expect(page.locator("body")).not.toContainText("placeholder-not-a-real-key");
 });
 
 test("Receptionist bills the finished visit; a double-click records one payment", async () => {
@@ -560,15 +573,22 @@ test("Pharmacist types in supplier bills: a new consumable, another supplier's s
   await expect(row).toContainText("Consumable");
   await expect(row).toContainText("300");
 
-  // Opening stock from the old software's export: checked first, then all in.
+  // Opening stock from the old software's export: shown for review, corrected, checked, then all in.
   await page.getByRole("link", { name: "Import items & stock" }).click();
+  // The clinic connected both AIs (Clinic Admin, above): photos can be read by either, and the choice is remembered.
+  await expect(page.getByLabel("Photo or screenshot")).toBeAttached();
+  await page.getByText("Gemini", { exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Gemini" })).toBeChecked();
   await page.getByLabel("CSV file").setInputFiles({
     name: "opening.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from(`name,type,batch_no,expiry_date,quantity\nCotton roll ${suffix},consumable,CR1,12/2030,40\n${respelt},,ND3,12/2031,25\n`),
+    buffer: Buffer.from(`name,type,batch_no,expiry_date,quantity\nCotton roll ${suffix},consumable,CR1,12/2030,45\n${respelt},,ND3,12/2031,25\n`),
   });
+  await expect(page.getByLabel("Name, row 1")).toHaveValue(`Cotton roll ${suffix}`);
+  await page.getByLabel("Quantity, row 1").fill("40"); // the shelf has 40, not the 45 in the file
   await page.getByLabel("Single units").check();
-  await page.getByRole("button", { name: "Check file" }).click();
+  await page.getByRole("button", { name: "Check rows" }).click();
   await expect(page.getByText("All 2 rows are valid")).toBeVisible();
   await page.getByRole("button", { name: "Import 2 rows" }).click();
   await expect(page.getByText("Imported: 1 new items, 2 batches, 65 units")).toBeVisible();
@@ -694,9 +714,9 @@ test("A pharmacy moves over: strips load once and match, the shelf is counted bl
   // Nothing can be checked until the file's quantities are explained.
   await page.goto("/pharmacy/stock/import");
   await page.getByLabel("CSV file").setInputFiles(file("closing.csv", closing));
-  await expect(page.getByRole("button", { name: "Check file" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Check rows" })).toBeDisabled();
   await page.getByLabel("Packs or strips").check();
-  await page.getByRole("button", { name: "Check file" }).click();
+  await page.getByRole("button", { name: "Check rows" }).click();
   await expect(page.getByText("20 strips and 5 loose of 15 = 305 tablets")).toBeVisible();
   await page.getByRole("button", { name: "Import 2 rows" }).click();
   await expect(page.getByText("Imported: 1 new items, 2 batches, 455 units")).toBeVisible();
@@ -704,8 +724,9 @@ test("A pharmacy moves over: strips load once and match, the shelf is counted bl
   // The same file again adds nothing, and comparing it finds every batch.
   await page.getByLabel("CSV file").setInputFiles(file("closing.csv", closing));
   await page.getByLabel("Packs or strips").check();
-  await page.getByRole("button", { name: "Check file" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "already in stock" })).toContainText("Loading it again would add to that");
+  await page.getByRole("button", { name: "Check rows" }).click();
+  // The problem is shown on the row it is about.
+  await expect(page.getByText(/Loading it again would add to that/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Import \d+ rows$/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Compare with stock here" }).click();
   await expect(page.getByRole("status").filter({ hasText: "batches" })).toContainText("2 batches match");

@@ -32,7 +32,8 @@ export async function reorderSuggestions(tx: Tx, today: string, timezone: string
   const rows = await tx
     .select({
       drug: drugs,
-      onHand: sql<number>`coalesce((select sum(b.quantity) from app.stock_batches b where b.drug_id = ${sql.raw('"drugs"."id"')}), 0)::int`,
+      // Sellable stock only: expired units cannot cover demand.
+      onHand: sql<number>`coalesce((select sum(b.quantity) from app.stock_batches b where b.drug_id = ${sql.raw('"drugs"."id"')} and b.expiry_date >= ${today}::date), 0)::int`,
       unitsOut: sql<number>`coalesce((
         select -sum(m.change) from app.stock_movements m
         where m.drug_id = ${sql.raw('"drugs"."id"')} and m.created_at >= ${since.toISOString()}::timestamptz and m.reason in ('sale', 'dispense', 'return')

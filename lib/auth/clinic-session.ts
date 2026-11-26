@@ -57,11 +57,13 @@ type PageRequirement = {
   allowPendingPasswordChange?: boolean;
   /** The two-step setup page must stay reachable while setup is pending. */
   allowPendingMfa?: boolean;
+  /** The email confirmation page must stay reachable while it is pending. */
+  allowPendingEmail?: boolean;
 };
 
-/** A new password or two-step setup is still owed: files and exports stay shut. */
+/** A new password, a confirmed email or two-step setup is still owed: files and exports stay shut. */
 export function setupPending(ctx: ClinicContext): boolean {
-  return ctx.mustChangePassword || ctx.mustEnrollMfa;
+  return ctx.mustChangePassword || ctx.mustVerifyEmail || ctx.mustEnrollMfa;
 }
 
 /**
@@ -79,7 +81,11 @@ export async function requireClinic(requirement: PageRequirement = {}): Promise<
   if (ctx.mustChangePassword && !requirement.allowPendingPasswordChange) {
     redirect("/change-password");
   }
-  if (ctx.mustEnrollMfa && !requirement.allowPendingMfa && !requirement.allowPendingPasswordChange) {
+  // Then the email address, once, with a code sent to it.
+  if (ctx.mustVerifyEmail && !requirement.allowPendingEmail && !requirement.allowPendingPasswordChange) {
+    redirect("/verify-email");
+  }
+  if (ctx.mustEnrollMfa && !requirement.allowPendingMfa && !requirement.allowPendingPasswordChange && !requirement.allowPendingEmail) {
     redirect("/two-step");
   }
 

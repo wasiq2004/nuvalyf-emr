@@ -86,8 +86,11 @@ export async function createSaleReturn(tx: Tx, clinicId: string, input: SaleRetu
       if (toZonedDateTime(sale.soldAt, timezone).date !== today) throw new AppError("Only today's sales can be cancelled. Take the items back as a return instead.");
       wanted = items.map((item) => ({ item, units: item.quantity }));
     } else {
-      wanted = input.lines
-        .filter((l) => l.quantity > 0)
+      const chosen = input.lines.filter((l) => l.quantity > 0);
+      // Each check below compares with returns already saved, not with other
+      // lines of this request: the same line twice would refund it twice.
+      if (new Set(chosen.map((l) => l.saleItemId)).size !== chosen.length) throw new AppError("Each item can appear once in a return.");
+      wanted = chosen
         .map((l) => {
           const item = items.find((i) => i.id === l.saleItemId);
           if (!item) throw new AppError("A line does not belong to this sale.");

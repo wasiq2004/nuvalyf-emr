@@ -15,12 +15,15 @@ import { passwordChangeSchema } from "@/lib/validation";
 import { changeOwnPassword } from "./account.service";
 import { beginMfaSetup, finishMfaSetup, newMfaRecoveryCodes, turnOffMfa } from "./mfa.service";
 import { clinicMfaRequired } from "./mfa";
+import { confirmStaffEmailCode, sendStaffEmailCode } from "./email-verification.service";
 
 const signInSchema = z.object({
   clinicCode: z.string().trim().min(1, "Enter your clinic code"),
   email: z.string().trim().min(1, "Enter your email"),
   password: z.string().min(1, "Enter your password"),
   code: z.string().trim().max(20).optional(),
+  /** "Don't ask again on this computer today" checkbox. */
+  remember: z.literal("on").optional(),
 });
 
 const REFUSALS: Record<string, string> = {
@@ -85,6 +88,33 @@ export const turnOffMfaAction = clinicAction(
     db(async (tx) => {
       await turnOffMfa(tx, session.userId, input.code, clinicMfaRequired(session.roleKeys));
       await audit(tx, { action: "MFA_DISABLED", targetType: "user", targetId: session.userId, severity: "warning" });
+    }),
+);
+
+// --- Confirming the email address (once, at first sign-in) -------------------
+
+export const sendEmailCodeAction = clinicAction(
+  { name: "account.sendEmailCode", permission: null, schema: z.object({}), allowPendingEmail: true },
+  async ({ session, db, audit }) =>
+    db(async (tx) => {
+      const result = await sendStaffEmailCode(tx, session.clinicId, session.userId);
+      if (result.status === "sent") await audit(tx, { action: "EMAIL_CODE_SENT", targetType: "user", targetId: session.userId });
+      return result;
+    }),
+);
+
+export const confirmEmailCodeAction = clinicAction(
+  { name: "account.confirmEmail", permission: null, schema: codeField, allowPendingEmail: true },
+  async ({ session, db, audit }, input) =>
+    db(async (tx) => {
+      const result = await confirmStaffEmailCode(tx, session.userId, input.code);
+      await audit(
+        tx,
+        result.verified
+          ? { action: "EMAIL_VERIFIED", targetType: "user", targetId: session.userId }
+          : { action: "EMAIL_CODE_FAILED", targetType: "user", targetId: session.userId, outcome: "denied", severity: "warning" },
+      );
+      return result;
     }),
 );
 

@@ -41,7 +41,13 @@ describe("bill lines", () => {
 
   it("works per unit when a pack is one unit, without an MRP", () => {
     const t = lineTotals({ quantity: 100, freeQuantity: 0, packSize: 1, rate: "1.20", gstRate: 0 });
-    expect(t).toEqual({ units: 100, amount: "120.00", taxAmount: "0.00", unitCost: "1.20", unitMrp: null });
+    expect(t).toEqual({ units: 100, amount: "120.00", taxAmount: "0.00", unitCost: "1.20", packCost: "1.20", unitMrp: null });
+  });
+
+  it("keeps the exact cost of a pack, with free packs spread over it", () => {
+    // 15 tablets a strip at 12.35: per tablet rounds to 0.82, per strip stays exact.
+    expect(lineTotals({ quantity: 1, freeQuantity: 0, packSize: 15, rate: "12.35", gstRate: 12 })).toMatchObject({ unitCost: "0.82", packCost: "12.35" });
+    expect(lineTotals({ quantity: 10, freeQuantity: 2, packSize: 10, rate: "60.00", gstRate: 12 }).packCost).toBe("50.00");
   });
 
   it("adds up a bill exactly in paise", () => {

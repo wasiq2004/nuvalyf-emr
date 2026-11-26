@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Pencil, Plug, Plus } from "lucide-react";
-import { ActionForm, CheckboxCard, Field, SelectInput, SubmitButton, TextArea, TextInput } from "@/components/app/form";
+import { ActionForm, CheckboxCard, Field, PasswordInput, SelectInput, SubmitButton, TextArea, TextInput } from "@/components/app/form";
 import { FormDialog } from "@/components/app/dialogs";
 import { buttonClass } from "@/components/app/buttons";
 import { saveTemplateAction, saveWhatsAppConfigAction, verifyWhatsAppAction } from "@/features/messaging/messaging.actions";
@@ -38,7 +38,7 @@ export function WhatsAppConfigForm({ values, canStoreSecrets }: { values: Config
           name="accessToken"
           hint={values.hasToken ? "A token is stored (encrypted). Leave blank to keep it." : canStoreSecrets ? "Stored encrypted; never shown again." : "The server has no encryption key, so a token cannot be stored."}
         >
-          <TextInput name="accessToken" type="password" autoComplete="off" placeholder={values.hasToken ? "••••••••••••" : ""} disabled={!canStoreSecrets} />
+          <PasswordInput name="accessToken" autoComplete="off" placeholder={values.hasToken ? "••••••••••••" : ""} disabled={!canStoreSecrets} />
         </Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

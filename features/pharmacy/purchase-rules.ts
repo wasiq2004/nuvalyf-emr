@@ -26,6 +26,8 @@ export type BillLineTotals = {
   taxAmount: string;
   /** Cost per unit, spreading the paid amount over every unit received. */
   unitCost: string;
+  /** Cost per pack (paid amount over paid + free packs): exact for whole-strip returns. */
+  packCost: string;
   /** Selling price per unit from the MRP, if given. */
   unitMrp: string | null;
 };
@@ -39,11 +41,14 @@ export function lineTotals(line: BillLineInput): BillLineTotals {
   const units = (line.quantity + line.freeQuantity) * line.packSize;
   const amountMinor = toMinor(line.rate) * line.quantity;
   const taxMinor = Math.round((amountMinor * line.gstRate) / 100);
+  const packs = line.quantity + line.freeQuantity;
   return {
     units,
     amount: fromMinor(amountMinor),
     taxAmount: fromMinor(taxMinor),
     unitCost: fromMinor(units > 0 ? divideMinor(amountMinor, units) : 0),
+    // Free packs lower the real cost of each pack received.
+    packCost: fromMinor(packs > 0 ? divideMinor(amountMinor, packs) : 0),
     unitMrp: line.mrp ? fromMinor(divideMinor(toMinor(line.mrp), line.packSize)) : null,
   };
 }

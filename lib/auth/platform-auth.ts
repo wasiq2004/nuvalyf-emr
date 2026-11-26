@@ -7,6 +7,7 @@ import { z } from "zod";
 import { verifyOperatorLogin } from "@/features/platform/operator-login.service";
 import { requestMetaFrom } from "@/lib/request";
 import { isValidSessionProof } from "./session-proof";
+import { rememberToday, rememberedTodayCheck } from "./two-step-cookie";
 
 const secure = (process.env.AUTH_URL ?? "").startsWith("https://");
 const prefix = secure ? "__Secure-" : "";
@@ -31,7 +32,12 @@ const credentialsSchema = z.object({
   email: z.string().trim().min(1).max(255),
   password: z.string().min(1).max(200),
   code: z.string().trim().max(20).optional(),
+  /** "Don't ask again on this computer today", ticked by default on the form. */
+  remember: z.string().optional(),
 });
+
+/** Operators are not tied to a clinic; "today" ends at midnight India time. */
+const OPERATOR_TIMEZONE = "Asia/Kolkata";
 
 export const {
   handlers: platformHandlers,
@@ -63,18 +69,27 @@ export const {
   providers: [
     Credentials({
       id: "operator",
-      credentials: { email: {}, password: {}, code: {} },
+      credentials: { email: {}, password: {}, code: {}, remember: {} },
       async authorize(raw, request) {
         const parsed = credentialsSchema.safeParse(raw);
         if (!parsed.success) return null;
 
-        const result = await verifyOperatorLogin({ ...parsed.data, meta: requestMetaFrom(request) });
+        const { remember, ...login } = parsed.data;
+        const result = await verifyOperatorLogin({
+          ...login,
+          rememberedToday: await rememberedTodayCheck("platform"),
+          meta: requestMetaFrom(request),
+        });
         if (!result.ok) {
           if (result.reason === "rate_limited") throw new RateLimited();
           if (result.reason === "account_disabled") throw new AccountDisabled();
           if (result.reason === "mfa_required") throw new MfaRequired();
           if (result.reason === "mfa_invalid") throw new MfaInvalid();
           return null;
+        }
+
+        if (result.twoStep === "code" && result.trustSubject && remember === "on") {
+          await rememberToday("platform", result.trustSubject, OPERATOR_TIMEZONE);
         }
 
         return {

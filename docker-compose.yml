@@ -124,6 +124,13 @@ services:
       DATA_ENCRYPTION_KEYS_OLD: ${DATA_ENCRYPTION_KEYS_OLD:-}
       WHATSAPP_DRIVER: ${WHATSAPP_DRIVER:-cloud}
       DEFAULT_COUNTRY_CODE: ${DEFAULT_COUNTRY_CODE:-91}
+      # Email for sign-in codes (empty SMTP_HOST switches it off).
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_SECURE: ${SMTP_SECURE:-true}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - *ca-mount
     depends_on:

@@ -19,9 +19,19 @@ export type MfaUpdate = Partial<{ mfaSecret: string | null; mfaPendingSecret: st
 
 export const MFA_OFF: MfaUpdate = { mfaSecret: null, mfaPendingSecret: null, mfaEnabledAt: null, mfaLastStep: null, mfaRecoveryHashes: [] };
 
-/** Clinic Admins and every console operator must use two-step sign-in. */
+/**
+ * Clinic roles that must use two-step sign-in. Empty: it is optional for
+ * everyone, and each person turns it on or off from their account (client
+ * decision, November 2026). Add a role key, e.g. "clinic_admin", to make it
+ * compulsory for that role again; that person is then sent to set it up.
+ */
+export const TWO_STEP_REQUIRED_ROLES: readonly string[] = [];
+
+/** Whether console operators must use two-step sign-in. Optional, as for clinic staff. */
+export const OPERATOR_TWO_STEP_REQUIRED = false;
+
 export function clinicMfaRequired(roleKeys: readonly string[]): boolean {
-  return roleKeys.includes("clinic_admin");
+  return roleKeys.some((role) => TWO_STEP_REQUIRED_ROLES.includes(role));
 }
 
 export type SecondFactor = { ok: true; update: MfaUpdate; method: "totp" | "recovery"; recoveryLeft: number } | { ok: false };

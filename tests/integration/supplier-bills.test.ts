@@ -11,7 +11,9 @@ import { createStaff } from "@/features/staff/staff.service";
 import { createDrug } from "@/features/catalog/catalog.service";
 import { addAlias, removeAlias, searchItems } from "@/features/catalog/items.service";
 import { searchDrugs, warningsFor } from "@/features/clinical/prescriptions.service";
-import { saveSupplier } from "@/features/pharmacy/purchasing.service";
+import { createOrder, decideOrder, receiveOrder, saveSupplier, setOrderItem, submitOrder } from "@/features/pharmacy/purchasing.service";
+import { receiveStock } from "@/features/pharmacy/stock.service";
+import { createSaleReturn } from "@/features/pharmacy/returns.service";
 import { enterBill, getBill, listBills, type BillInput, type BillLine } from "@/features/pharmacy/bills.service";
 import { sell, sellableStock } from "@/features/pharmacy/sales.service";
 import { checkStockImport, runStockImport } from "@/features/pharmacy/stock-import.service";
@@ -350,5 +352,80 @@ describe("items & stock import", () => {
     expect(again.replayed).toBe(true);
     const [swab] = await owner`select id from app.drugs where clinic_id = ${clinic.clinicId} and name = 'Spirit swab'`;
     expect(await onHand(swab.id)).toBe(40);
+  });
+});
+
+describe("purchase orders and their supplier bills", () => {
+  const asAdmin = () => as(adminId);
+  async function approvedOrder(drugId: string, units: number, unitCost = "1.00") {
+    const order = await asPharmacist()((tx) => createOrder(tx, clinic.clinicId, supplierA, pharmacistId));
+    await asPharmacist()((tx) => setOrderItem(tx, clinic.clinicId, order.id, { drugId, quantity: units, unitCost }));
+    await asPharmacist()((tx) => submitOrder(tx, order.id));
+    await asAdmin()((tx) => decideOrder(tx, order.id, "approved", undefined, adminId));
+    const [item] = await owner`select id from app.purchase_order_items where purchase_order_id = ${order.id}`;
+    return { orderId: order.id as string, itemId: item.id as string };
+  }
+  const batchRow = async (batchNo: string) => (await owner`select id, quantity, unit_cost, pack_cost from app.stock_batches where clinic_id = ${clinic.clinicId} and batch_no = ${batchNo}`)[0];
+
+  it("a bill for a delivery already received on the order adds no stock, and takes the billed cost", async () => {
+    const { orderId, itemId } = await approvedOrder(needleId, 200);
+    const batchNo = `PO${randomUUID().slice(0, 6).toUpperCase()}`;
+    await asPharmacist()((tx) => receiveOrder(tx, clinic.clinicId, orderId, [{ itemId, batchNo, expiryDate: nextYear, quantity: 200, unitCost: "1.00" }], randomUUID(), pharmacistId, today));
+    const afterDelivery = await onHand(needleId);
+
+    // The supplier's bill: 2 boxes of 100 at 150.00 a box.
+    const billed = bill(supplierA, [line(needleId, { batchNo, quantity: 2, packSize: 100, rate: "150.00", gstRate: 12 })], { purchaseOrderId: orderId });
+    await expect(enter({ ...billed, lines: [{ ...billed.lines[0], quantity: 3 }], idempotencyKey: randomUUID() })).rejects.toThrow(/the bill has 300 units but 200 were received/);
+    const { result } = await enter(billed);
+    expect(result.orderNumber).toMatch(/^PO-/);
+    expect(await onHand(needleId)).toBe(afterDelivery); // not counted twice
+    expect(await batchRow(batchNo)).toMatchObject({ quantity: 200, unit_cost: "1.50", pack_cost: "150.00" });
+    const [saved] = await owner`select purchase_order_id from app.purchase_bills where id = ${result.billId}`;
+    expect(saved.purchase_order_id).toBe(orderId);
+
+    // One bill per order.
+    await expect(enter(bill(supplierA, [line(needleId, { batchNo, quantity: 2, packSize: 100, rate: "150.00" })], { purchaseOrderId: orderId }))).rejects.toThrow(/already billed/);
+  });
+
+  it("a bill for an order not yet received receives it and closes the order", async () => {
+    const { orderId } = await approvedOrder(needleId, 100);
+    const before = await onHand(needleId);
+    await enter(bill(supplierA, [line(needleId, { quantity: 1, packSize: 100, rate: "120.00" })], { purchaseOrderId: orderId }));
+    expect(await onHand(needleId)).toBe(before + 100);
+    const [order] = await owner`select status from app.purchase_orders where id = ${orderId}`;
+    expect(order.status).toBe("received");
+    const [item] = await owner`select received_quantity from app.purchase_order_items where purchase_order_id = ${orderId}`;
+    expect(item.received_quantity).toBe(100);
+  });
+
+  it("refuses an order from another supplier", async () => {
+    const { orderId } = await approvedOrder(needleId, 100);
+    await expect(enter(bill(supplierB, [line(needleId, { packSize: 100 })], { purchaseOrderId: orderId }))).rejects.toThrow(/another supplier/);
+  });
+
+  it("gives a batch first seen without a cost the cost from its next bill", async () => {
+    const batchNo = `NC${randomUUID().slice(0, 6).toUpperCase()}`;
+    await asPharmacist()((tx) => receiveStock(tx, clinic.clinicId, { drugId: needleId, batchNo, expiryDate: nextYear, quantity: 50, reason: "receipt" }, pharmacistId, today));
+    expect((await batchRow(batchNo)).unit_cost).toBeNull();
+    await enter(bill(supplierA, [line(needleId, { batchNo, quantity: 1, packSize: 100, rate: "200.00" })]));
+    // 50 units with no cost take the new rate; 150 units at 2.00 each.
+    expect(await batchRow(batchNo)).toMatchObject({ quantity: 150, unit_cost: "2.00" });
+  });
+});
+
+describe("returns", () => {
+  it("refuses the same sale line twice in one return, so it cannot be refunded twice", async () => {
+    const [batch] = await owner`select id from app.stock_batches where drug_id = ${paracetamolId} and quantity >= 10 order by expiry_date limit 1`;
+    const { result } = await asPharmacist()((tx) =>
+      sell(tx, clinic.clinicId, { lines: [{ drugId: paracetamolId, batchId: batch.id, quantity: 10, soldAs: "unit", prescriptionItemId: null }], method: "cash", idempotencyKey: randomUUID() }, pharmacistId, today),
+    );
+    const [item] = await owner`select id from app.pharmacy_sale_items where sale_id = ${result.saleId}`;
+    const before = await onHand(paracetamolId);
+    await expect(
+      asPharmacist()((tx) =>
+        createSaleReturn(tx, clinic.clinicId, { saleId: result.saleId, kind: "return", reason: "Not needed", lines: [{ saleItemId: item.id, quantity: 10 }, { saleItemId: item.id, quantity: 10 }], idempotencyKey: randomUUID() }, pharmacistId, today, TZ),
+      ),
+    ).rejects.toThrow(/appear once/);
+    expect(await onHand(paracetamolId)).toBe(before);
   });
 });

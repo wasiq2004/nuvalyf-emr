@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { idempotent } from "@/lib/idempotency";
 import { clinicAction } from "@/lib/auth/actions";
 import { isValidDateString, todayInTimeZone } from "@/lib/time";
 import { idField, optionalId, optionalMoney, optionalPhone, optionalText, requiredText } from "@/lib/validation";
@@ -16,6 +17,11 @@ import { GST_RATES, MAX_BILL_LINES } from "./purchase-rules";
 import { MAX_IMPORT_BYTES } from "@/features/import/import-rules";
 import { checkStockImport, compareStock, recordRejectedStockImport, reverseStockImport, runStockImport, stockImportDone, type StockImportReport } from "./stock-import.service";
 import { QUANTITY_BASES } from "./stock-import-rules";
+import { MAX_PHOTO_BYTES, PHOTO_TYPES, readMedicinePhoto } from "./medicine-photo.service";
+import { AI_PROVIDERS } from "@/features/ai/ai-rules";
+import { aiCredentials } from "@/features/ai/ai-config.service";
+import { rateLimit } from "@/lib/rate-limit";
+import { AppError } from "@/lib/errors";
 import { searchItems } from "@/features/catalog/items.service";
 import { checkbox } from "@/lib/validation";
 
@@ -209,11 +215,17 @@ export const receiveStockAction = clinicAction(
       unitCost: optionalMoney,
       reason: z.enum(["opening", "receipt", "return"]),
       note: optionalText(300),
+      idempotencyKey,
     }),
   },
   async ({ session, db, audit }, input) =>
     db(async (tx) => {
-      const row = await receiveStock(tx, session.clinicId, input, session.userId, todayInTimeZone(session.timezone));
+      // A retried request (slow network, double click) must not add the stock twice.
+      const { idempotencyKey: key, ...receipt } = input;
+      const { result: row, replayed } = await idempotent(tx, { clinicId: session.clinicId, name: "stock-receive", key, input: receipt }, () =>
+        receiveStock(tx, session.clinicId, receipt, session.userId, todayInTimeZone(session.timezone)),
+      );
+      if (replayed) return;
       await audit(tx, {
         action: "STOCK_RECEIVED",
         targetType: "stock_batch",
@@ -444,19 +456,26 @@ export const enterBillAction = clinicAction(
       billDate: z.string({ message: "Bill date is required" }).refine(isValidDateString, "Enter the bill date"),
       notes: optionalText(500),
       updatePrices: checkbox,
+      purchaseOrderId: optionalId,
       lines: z.array(billLine).min(1, "Add at least one line").max(MAX_BILL_LINES),
       idempotencyKey,
     }),
   },
   async ({ session, db, audit }, input) =>
     db(async (tx) => {
-      const { result, replayed } = await enterBill(tx, session.clinicId, input, session.userId, todayInTimeZone(session.timezone));
+      const { result, replayed } = await enterBill(
+        tx,
+        session.clinicId,
+        { ...input, purchaseOrderId: input.purchaseOrderId ?? undefined },
+        session.userId,
+        todayInTimeZone(session.timezone),
+      );
       if (!replayed) {
         await audit(tx, {
           action: "PURCHASE_BILL_ENTERED",
           targetType: "purchase_bill",
           targetId: result.billId,
-          details: { number: result.number, billNo: input.billNo, lines: result.lines, units: result.units, total: result.total, namesLearned: result.learned.length },
+          details: { number: result.number, billNo: input.billNo, lines: result.lines, units: result.units, total: result.total, namesLearned: result.learned.length, order: result.orderNumber },
         });
       }
       return result;
@@ -473,6 +492,41 @@ const stockFile = {
 };
 const quantityBasis = z.enum(QUANTITY_BASES, { message: "Say whether the quantities are single units or packs" });
 const importPermission = ["stock:manage", "medicine:manage"] as const;
+
+/**
+ * A photo or screenshot of a bill or stock list, read into draft rows for the
+ * review table. Nothing is saved: the rows still go through check and import.
+ */
+export const readMedicinePhotoAction = clinicAction(
+  {
+    name: "pharmacy.readMedicinePhoto",
+    permission: importPermission,
+    module: "pharmacy",
+    schema: z.object({
+      fileName: z.string().trim().min(1).max(200),
+      mime: z.enum(PHOTO_TYPES, { message: "Use a PNG, JPEG or WebP image" }),
+      base64: z
+        .string()
+        .min(100, "Choose a photo")
+        .max(Math.ceil((MAX_PHOTO_BYTES * 4) / 3), "The photo is larger than 8 MB")
+        .regex(/^[A-Za-z0-9+/]+={0,2}$/, "The photo could not be read"),
+      /** The AI the person chose; the other one is tried if it fails. */
+      provider: z.enum(AI_PROVIDERS).optional(),
+    }),
+  },
+  async ({ session, db, audit }, input) => {
+    // The clinic's own keys, read in a short transaction: the AI call itself
+    // (up to a minute) runs with no database connection held.
+    const credentials = await db(async (tx) => {
+      const { allowed } = await rateLimit(tx, `medicine-photo:${session.userId}`, { limit: 30, windowMs: 60 * 60_000 });
+      if (!allowed) throw new AppError("That is a lot of photos in an hour. Wait a little, or use a CSV file.");
+      return aiCredentials(tx, session.clinicId);
+    });
+    const result = await readMedicinePhoto(credentials, { mime: input.mime, base64: input.base64 }, input.provider);
+    await db((tx) => audit(tx, { action: "MEDICINE_PHOTO_READ", targetType: "import", details: { rows: result.rows.length, method: result.provider } }));
+    return result;
+  },
+);
 
 export const checkStockImportAction = clinicAction(
   { name: "pharmacy.checkStockImport", permission: importPermission, module: "pharmacy", schema: z.object({ ...stockFile, basis: quantityBasis }) },

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ActionForm, Field, SubmitButton, TextInput } from "@/components/app/form";
+import { ActionForm, Field, PasswordInput, SubmitButton, TextInput } from "@/components/app/form";
+import { TwoStepCodeField } from "@/components/auth/two-step-code-field";
 import { operatorSignInAction } from "@/features/platform/platform.actions";
 
 export default function OperatorLoginForm() {
@@ -14,13 +15,9 @@ export default function OperatorLoginForm() {
         <TextInput name="email" type="email" autoComplete="username" required />
       </Field>
       <Field label="Password" name="password">
-        <TextInput name="password" type="password" autoComplete="current-password" required />
+        <PasswordInput name="password" autoComplete="current-password" required />
       </Field>
-      {needCode && (
-        <Field label="Code from your authenticator app" name="code" hint="6 digits, or one of your recovery codes">
-          <TextInput name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus required />
-        </Field>
-      )}
+      {needCode && <TwoStepCodeField />}
       <SubmitButton size="lg" className="w-full" pendingLabel="Signing in...">
         Sign in to console
       </SubmitButton>

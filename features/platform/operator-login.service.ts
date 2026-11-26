@@ -5,12 +5,13 @@ import { withPlatform } from "@/lib/db";
 import { operators } from "@/lib/db/schema";
 import { recordPlatformAudit } from "@/lib/audit";
 import { burnPasswordCheck, verifyPassword } from "@/lib/auth/passwords";
-import { rateLimit } from "@/lib/rate-limit";
+import { clearRateLimit, rateLimit } from "@/lib/rate-limit";
 import type { RequestMeta } from "@/lib/request";
 import { checkSecondFactor } from "@/features/auth/mfa";
+import type { TrustSubject, TwoStepOutcome } from "@/lib/auth/two-step-trust";
 
 export type OperatorLoginResult =
-  | { ok: true; operator: { id: string; sessionVersion: number; email: string; name: string } }
+  | { ok: true; operator: { id: string; sessionVersion: number; email: string; name: string }; twoStep: TwoStepOutcome; trustSubject: TrustSubject | null }
   | { ok: false; reason: "invalid" | "rate_limited" | "account_disabled" | "mfa_required" | "mfa_invalid" };
 
 const WINDOW = 15 * 60 * 1000;
@@ -19,6 +20,8 @@ export async function verifyOperatorLogin(input: {
   email: string;
   password: string;
   code?: string;
+  /** True when this browser already passed two-step today for this operator (see two-step-trust.ts). */
+  rememberedToday?: (subject: TrustSubject) => boolean;
   meta: RequestMeta;
 }): Promise<OperatorLoginResult> {
   const email = input.email.trim().toLowerCase();
@@ -59,7 +62,14 @@ export async function verifyOperatorLogin(input: {
       return { ok: false, reason: "account_disabled" } as const;
     }
 
-    if (operator.mfaEnabledAt) {
+    let twoStep: TwoStepOutcome = "off";
+    const trustSubject: TrustSubject | null = operator.mfaEnabledAt
+      ? { id: operator.id, mfaEnabledAt: operator.mfaEnabledAt, sessionVersion: operator.sessionVersion }
+      : null;
+    if (trustSubject && input.rememberedToday?.(trustSubject)) {
+      twoStep = "remembered";
+    } else if (trustSubject) {
+      twoStep = "code";
       if (!input.code?.trim()) return { ok: false, reason: "mfa_required" } as const;
       const factor = checkSecondFactor(operator, input.code, new Date());
       if (!factor.ok) {
@@ -73,7 +83,14 @@ export async function verifyOperatorLogin(input: {
     }
 
     await db.update(operators).set({ lastLoginAt: new Date() }).where(eq(operators.id, operator.id));
-    await recordPlatformAudit(db, { operatorId: operator.id, action: "OPERATOR_LOGIN", meta: input.meta });
+    // Only failed attempts count towards the account limit.
+    await clearRateLimit(db, `platform-login:${email}`);
+    await recordPlatformAudit(db, {
+      operatorId: operator.id,
+      action: "OPERATOR_LOGIN",
+      details: twoStep === "off" ? undefined : { method: twoStep === "code" ? "two-step code" : "two-step remembered today" },
+      meta: input.meta,
+    });
 
     return {
       ok: true,
@@ -83,6 +100,8 @@ export async function verifyOperatorLogin(input: {
         email: operator.email,
         name: operator.name,
       },
+      twoStep,
+      trustSubject,
     } as const;
   });
 }

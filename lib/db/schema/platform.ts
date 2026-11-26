@@ -73,6 +73,14 @@ export const operators = platformSchema.table(
     mfaLastStep: integer("mfa_last_step"),
     /** SHA-256 of each unused recovery code. */
     mfaRecoveryHashes: jsonb("mfa_recovery_hashes").$type<string[]>().notNull().default([]),
+    /** Proved by a code sent to the address; changing the address clears it. */
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+    /** HMAC of the code emailed for verification; never the code itself. */
+    emailCodeHash: varchar("email_code_hash", { length: 64 }),
+    emailCodeExpiresAt: timestamp("email_code_expires_at", { withTimezone: true }),
+    emailCodeSentAt: timestamp("email_code_sent_at", { withTimezone: true }),
+    /** Wrong entries for the current code; at the limit a new code is needed. */
+    emailCodeAttempts: integer("email_code_attempts").notNull().default(0),
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

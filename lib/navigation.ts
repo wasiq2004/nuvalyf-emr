@@ -41,6 +41,7 @@ const CLINIC_NAV: NavDef[] = [
   { section: "Administration", label: "Services", href: "/settings/services", icon: "clipboard", permission: "settings:manage" },
   { section: "Administration", label: "Schedules", href: "/settings/schedules", icon: "calendar", permission: "settings:manage" },
   { section: "Administration", label: "Messaging", href: "/settings/messaging", icon: "message", permission: "settings:manage", module: "whatsapp" },
+  { section: "Administration", label: "AI services", href: "/settings/ai", icon: "sparkles", permission: "settings:manage", module: "pharmacy" },
   { section: "Administration", label: "Import patients", href: "/settings/import", icon: "upload", permission: "import:run" },
   { section: "Administration", label: "Reports", href: "/reports", icon: "analytics", permission: "reports:read", module: "reports" },
   { section: "Administration", label: "Audit trail", href: "/audit", icon: "shield", permission: "audit:read" },

@@ -123,6 +123,11 @@ describe("returns", () => {
 
   it("values a debit note at batch cost plus GST", () => {
     expect(purchaseReturnValue(167, 30, 5)).toEqual({ taxable: 5010, tax: 251 });
+    // With the pack cost from the bill: a whole strip of 15 at 12.35 goes back at 12.35, not 15 x 0.82.
+    expect(purchaseReturnValue(82, 15, 12, { cost: 1235, size: 15 })).toEqual({ taxable: 1235, tax: 148 });
+    expect(purchaseReturnValue(82, 5, 12, { cost: 1235, size: 15 })).toEqual({ taxable: 412, tax: 49 });
+    // No pack (or a pack of one): per unit, as before.
+    expect(purchaseReturnValue(167, 30, 5, { cost: 167, size: 1 })).toEqual({ taxable: 5010, tax: 251 });
   });
 });
 

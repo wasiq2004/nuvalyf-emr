@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ActionForm, Field, SubmitButton, TextInput } from "@/components/app/form";
+import { ActionForm, Field, PasswordInput, SubmitButton, TextInput } from "@/components/app/form";
+import { TwoStepCodeField } from "@/components/auth/two-step-code-field";
 import { clinicSignInAction } from "@/features/auth/auth.actions";
 
 export default function ClinicLoginForm() {
   const router = useRouter();
-  // Shown once the password is accepted and the account uses two-step sign-in.
+  // Shown once the password is accepted and the account uses two-step sign-in
+  // (and this computer has not already passed it today).
   const [needCode, setNeedCode] = useState(false);
   return (
     <ActionForm action={clinicSignInAction} refresh={false} onSuccess={() => router.replace("/")} onError={(_, fields) => fields.code && setNeedCode(true)}>
@@ -18,13 +20,9 @@ export default function ClinicLoginForm() {
         <TextInput name="email" type="email" autoComplete="email" placeholder="you@clinic.com" required />
       </Field>
       <Field label="Password" name="password">
-        <TextInput name="password" type="password" autoComplete="current-password" required />
+        <PasswordInput name="password" autoComplete="current-password" required />
       </Field>
-      {needCode && (
-        <Field label="Code from your authenticator app" name="code" hint="6 digits, or one of your recovery codes">
-          <TextInput name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus required />
-        </Field>
-      )}
+      {needCode && <TwoStepCodeField />}
       <SubmitButton size="lg" className="w-full" pendingLabel="Signing in...">
         Sign in
       </SubmitButton>

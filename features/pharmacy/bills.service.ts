@@ -4,16 +4,21 @@ import "server-only";
 // stock through the ledger (units = (qty + free) x pack size), records the
 // bill permanently and learns any new spelling of an item the person
 // confirmed. All of it happens in one transaction, once per form (idempotent).
+//
+// A bill can settle a purchase order. If that delivery was already received
+// on the order, the stock is there: the bill matches each line to a batch of
+// that delivery and records only what is owed, so stock is never counted
+// twice. If the order was not received yet, the bill receives it.
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
-import { drugs, purchaseBillItems, purchaseBills, suppliers, users } from "@/lib/db/schema";
+import { drugs, purchaseBillItems, purchaseBills, purchaseOrderItems, purchaseOrders, stockBatches, stockMovements, suppliers, users } from "@/lib/db/schema";
 import { AppError, isUniqueViolation } from "@/lib/errors";
 import { idempotent } from "@/lib/idempotency";
 import { nextCounter } from "@/features/patients/patients.service";
 import { staffName } from "@/features/clinical/encounters.service";
 import { addAlias, nameIndex } from "@/features/catalog/items.service";
 import { billTotals, duplicateLines, lineTotals } from "./purchase-rules";
-import { receiveStock } from "./stock.service";
+import { receiveStock, setBatchCost } from "./stock.service";
 
 export type BillLine = {
   drugId: string;
@@ -38,6 +43,8 @@ export type BillInput = {
   notes?: string;
   /** Set each item's selling prices (per unit, and per pack) from the MRP on this bill. */
   updatePrices: boolean;
+  /** The purchase order this bill settles, if any. */
+  purchaseOrderId?: string;
   lines: BillLine[];
   idempotencyKey: string;
 };
@@ -59,6 +66,10 @@ export async function enterBill(tx: Tx, clinicId: string, input: BillInput, acto
       .limit(1);
     if (existing) throw new AppError(`Bill ${billNo} from ${supplier.name} is already entered (${existing.number}).`);
 
+    const order = input.purchaseOrderId ? await orderToBill(tx, input.purchaseOrderId, supplier.id) : null;
+    // Received already: what arrived, per batch, to match the bill lines against.
+    const delivered = order?.status === "received" ? await deliveredOn(tx, order.id) : null;
+
     const totals = billTotals(input.lines);
     const number = `PB-${String(await nextCounter(tx, clinicId, "purchase_bill")).padStart(6, "0")}`;
     let bill: { id: string };
@@ -75,11 +86,12 @@ export async function enterBill(tx: Tx, clinicId: string, input: BillInput, acto
           taxTotal: totals.tax,
           total: totals.total,
           notes: input.notes ?? null,
+          purchaseOrderId: order?.id ?? null,
           enteredBy: actorId,
         })
         .returning({ id: purchaseBills.id });
     } catch (error) {
-      if (isUniqueViolation(error)) throw new AppError(`Bill ${billNo} from ${supplier.name} is already entered.`);
+      if (isUniqueViolation(error)) throw new AppError(order ? `Order ${order.number} or bill ${billNo} already has a bill.` : `Bill ${billNo} from ${supplier.name} is already entered.`);
       throw error;
     }
 
@@ -89,7 +101,18 @@ export async function enterBill(tx: Tx, clinicId: string, input: BillInput, acto
       const [item] = await tx.select().from(drugs).where(eq(drugs.id, line.drugId)).limit(1);
       if (!item) throw new AppError(`Line ${i + 1}: item not found.`);
       const t = lineTotals(line);
-      const received = await receiveStock(
+      const received = delivered
+        ? await matchDelivered(tx, delivered, {
+            drugId: item.id,
+            itemName: item.name,
+            line,
+            units: t.units,
+            unitCost: t.unitCost,
+            packCost: line.packSize > 1 ? t.packCost : undefined,
+            orderNumber: order!.number,
+            index: i,
+          })
+        : await receiveStock(
         tx,
         clinicId,
         {
@@ -98,6 +121,7 @@ export async function enterBill(tx: Tx, clinicId: string, input: BillInput, acto
           expiryDate: line.expiryDate,
           quantity: t.units,
           unitCost: t.unitCost,
+          packCost: line.packSize > 1 ? t.packCost : undefined,
           mrp: line.mrp,
           packSize: line.mrp ? line.packSize : undefined,
           reason: "receipt",
@@ -138,7 +162,12 @@ export async function enterBill(tx: Tx, clinicId: string, input: BillInput, acto
         }
       }
       const updates: Partial<typeof drugs.$inferInsert> = {};
-      if (line.packSize !== item.packSize) updates.packSize = line.packSize;
+      if (line.packSize !== item.packSize) {
+        updates.packSize = line.packSize;
+        // The old strip price was for the old pack: 15 tablets must not sell at
+        // the price of 10. Without a new MRP below, strips sell at units x unit price.
+        if (item.packPrice !== null) updates.packPrice = null;
+      }
       // Learn the item's GST rate from its first bill.
       if (item.gstRate === null && line.gstRate > 0) updates.gstRate = String(line.gstRate);
       if (input.updatePrices && t.unitMrp && line.mrp) {
@@ -150,7 +179,11 @@ export async function enterBill(tx: Tx, clinicId: string, input: BillInput, acto
       if (Object.keys(updates).length) await tx.update(drugs).set({ ...updates, updatedAt: new Date() }).where(eq(drugs.id, item.id));
     }
 
-    return { billId: bill.id, number, lines: input.lines.length, units: totals.units, total: totals.total, learned };
+    if (order && order.status === "approved") {
+      await closeOrder(tx, order.id, input.lines.map((l) => ({ drugId: l.drugId, units: lineTotals(l).units })), actorId);
+    }
+
+    return { billId: bill.id, number, lines: input.lines.length, units: totals.units, total: totals.total, learned, orderNumber: order?.number ?? null };
   });
 }
 
@@ -189,4 +222,77 @@ export async function getBill(tx: Tx, id: string) {
     enteredByName: staffName(row),
     items: items.map((i) => ({ ...i.item, itemName: i.itemName, itemType: i.itemType })),
   };
+}
+
+// --- settling a purchase order -----------------------------------------------
+
+async function orderToBill(tx: Tx, orderId: string, supplierId: string) {
+  const [order] = await tx.select().from(purchaseOrders).where(eq(purchaseOrders.id, orderId)).for("update").limit(1);
+  if (!order) throw new AppError("Purchase order not found.");
+  if (order.supplierId !== supplierId) throw new AppError(`Order ${order.number} is for another supplier.`);
+  if (order.status !== "approved" && order.status !== "received") {
+    throw new AppError(`Order ${order.number} is ${order.status}; only an approved or received order can be billed.`);
+  }
+  const [billed] = await tx.select({ number: purchaseBills.number }).from(purchaseBills).where(eq(purchaseBills.purchaseOrderId, order.id)).limit(1);
+  if (billed) throw new AppError(`Order ${order.number} is already billed (${billed.number}).`);
+  return order;
+}
+
+type Delivered = { batchId: string; drugId: string; batchNo: string; expiryDate: string; units: number; used: boolean };
+
+/** Units received on the order, per batch, from the stock ledger. */
+async function deliveredOn(tx: Tx, orderId: string): Promise<Delivered[]> {
+  const rows = await tx
+    .select({
+      batchId: stockMovements.batchId,
+      drugId: stockMovements.drugId,
+      batchNo: stockBatches.batchNo,
+      expiryDate: stockBatches.expiryDate,
+      units: sql<number>`sum(${stockMovements.change})::int`,
+    })
+    .from(stockMovements)
+    .innerJoin(stockBatches, eq(stockBatches.id, stockMovements.batchId))
+    .where(and(eq(stockMovements.sourceType, "purchase_order"), eq(stockMovements.sourceId, orderId)))
+    .groupBy(stockMovements.batchId, stockMovements.drugId, stockBatches.batchNo, stockBatches.expiryDate);
+  return rows.map((r) => ({ ...r, used: false }));
+}
+
+/** A bill line for a delivery already in stock: find its batch, add no stock, take the billed cost. */
+async function matchDelivered(
+  tx: Tx,
+  delivered: Delivered[],
+  m: { drugId: string; itemName: string; line: BillLine; units: number; unitCost: string; packCost?: string; orderNumber: string; index: number },
+) {
+  const batchNo = m.line.batchNo.trim().toUpperCase();
+  const hit = delivered.find((d) => !d.used && d.drugId === m.drugId && d.batchNo === batchNo && d.expiryDate === m.line.expiryDate);
+  if (!hit) {
+    throw new AppError(
+      `Line ${m.index + 1}: ${m.itemName} batch ${batchNo} (expiry ${m.line.expiryDate}) was not received on order ${m.orderNumber}. Check the batch, or enter this bill without the order.`,
+    );
+  }
+  if (hit.units !== m.units) {
+    throw new AppError(
+      `Line ${m.index + 1}: ${m.itemName} batch ${batchNo}: the bill has ${m.units} units but ${hit.units} were received on order ${m.orderNumber}. Correct the bill line, or adjust the stock first.`,
+    );
+  }
+  hit.used = true;
+  // The order carried an estimated rate; the bill is what is actually owed.
+  await setBatchCost(tx, hit.batchId, m.unitCost, m.packCost);
+  return { batchId: hit.batchId, batchNo, drugName: m.itemName };
+}
+
+/** A bill for an order not yet received receives it: mark the order and its lines. */
+async function closeOrder(tx: Tx, orderId: string, lines: { drugId: string; units: number }[], actorId: string) {
+  const units = new Map<string, number>();
+  for (const l of lines) units.set(l.drugId, (units.get(l.drugId) ?? 0) + l.units);
+  for (const [drugId, n] of units) {
+    await tx
+      .update(purchaseOrderItems)
+      .set({ receivedQuantity: sql`${purchaseOrderItems.receivedQuantity} + ${n}` })
+      .where(and(eq(purchaseOrderItems.purchaseOrderId, orderId), eq(purchaseOrderItems.drugId, drugId)));
+  }
+  await tx
+    .update(purchaseOrders)
+    .set({ status: "received", receivedBy: actorId, receivedAt: new Date(), updatedAt: new Date() })
+    .where(eq(purchaseOrders.id, orderId));
 }

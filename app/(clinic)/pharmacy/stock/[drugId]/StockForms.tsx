@@ -1,9 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import { PackagePlus } from "lucide-react";
 import { ActionForm, Field, SelectInput, SubmitButton, TextInput } from "@/components/app/form";
 import { FormDialog } from "@/components/app/dialogs";
 import { adjustStockAction, receiveStockAction, setBatchMrpAction, setReorderLevelAction } from "@/features/pharmacy/pharmacy.actions";
+
+/** A fresh key each time the dialog opens, so a retried submit adds the stock once. */
+function OnceKey() {
+  const [key] = useState(() => crypto.randomUUID());
+  return <input type="hidden" name="idempotencyKey" value={key} />;
+}
 
 export function ReceiveStockDialog({ drugId, drugName }: { drugId: string; drugName: string }) {
   return (
@@ -19,6 +26,7 @@ export function ReceiveStockDialog({ drugId, drugName }: { drugId: string; drugN
       {(close) => (
         <ActionForm action={receiveStockAction} successMessage="Stock added" onSuccess={close}>
           <input type="hidden" name="drugId" value={drugId} />
+          <OnceKey />
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Batch number" name="batchNo" required>
               <TextInput name="batchNo" className="uppercase" />

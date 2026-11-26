@@ -75,12 +75,16 @@ export function stockFlags(input: {
   // medicine before, or set a reorder level for it. A starter-list entry the
   // clinic has never bought is not an alert.
   const stocked = input.batches.length > 0 || input.reorderLevel > 0;
-  if (input.onHand === 0) {
+  const held = input.batches.filter((b) => b.quantity > 0);
+  // Expired units are on the shelf but cannot be sold: 100 expired tablets
+  // with nothing else is "out", not "in stock".
+  const expiredUnits = held.filter((b) => isExpired(b.expiryDate, input.today)).reduce((sum, b) => sum + b.quantity, 0);
+  const sellable = Math.max(0, input.onHand - expiredUnits);
+  if (sellable === 0) {
     if (stocked) flags.push("out");
-  } else if (input.reorderLevel > 0 && input.onHand <= input.reorderLevel) {
+  } else if (input.reorderLevel > 0 && sellable <= input.reorderLevel) {
     flags.push("low");
   }
-  const held = input.batches.filter((b) => b.quantity > 0);
   if (held.some((b) => isExpired(b.expiryDate, input.today))) flags.push("expired");
   if (held.some((b) => expiresWithin(b.expiryDate, input.today, EXPIRY_WARNING_DAYS))) flags.push("expiring");
   const quietDays = input.lastMovedAt ? (input.now.getTime() - input.lastMovedAt.getTime()) / 86_400_000 : 0;

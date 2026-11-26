@@ -98,13 +98,16 @@ For a customer returning something billed by the old software, click **Return on
 
 ## Importing items and opening stock
 
-When the clinic starts using NuvaLyf, bring the item list and current stock in from the old software or a spreadsheet.
+When the clinic starts using NuvaLyf, bring the item list and current stock in from the old software, a spreadsheet, or a photo.
 
-1. **Stock → Import items & stock**, then **Template CSV** to see the columns. From Excel, use Save As → CSV.
-2. One row per batch: the item's **name**, its **type**, units per pack, selling price, the **mrp** printed on one pack, any **other_names** (other spellings or brands, separated by `;`), then **batch_no**, **expiry_date** and **quantity**. Leave the stock columns empty for an item you have none of.
-3. **Choose a CSV file** and say what the quantity column counts: **Single units**, or **Packs or strips** (`20:5` means 20 strips and 5 loose).
-4. Click **Check file**. Every problem is listed by line, and nothing is imported until the file is clean. Read the worked examples, and set the batches, units and value against your closing stock.
-5. Click **Import N rows**. Either everything is imported or nothing is.
+1. **Stock → Import items & stock**.
+2. Add rows in any of these ways:
+   - **Choose a CSV file.** **Template CSV** shows the columns; from Excel, use Save As → CSV. One row per batch: the item's **name**, its **type**, units per pack, selling price, the **mrp** printed on one pack, any **other_names** (separated by `;`), then **batch_no**, **expiry_date** and **quantity**.
+   - **Photo or screenshot** (once your Clinic Admin has connected the clinic's OpenAI or Gemini account in **Settings › AI services**): take a photo of a supplier bill or stock list, choose an image, or paste a screenshot with **Ctrl+V**. Each photo adds its rows, so photograph a long bill page by page. Nothing with patient details, please. If both AIs are set up, choose **Read photos with: OpenAI** or **Gemini**; your choice is remembered, and if it is unavailable the other one reads the photo.
+3. **Check every row** in the table. Rows read from a photo are a draft: compare each value with the photo and correct anything wrong. Add or remove rows as needed. **All columns** shows the less common ones.
+4. Say what the quantity column counts: **Single units**, or **Packs or strips** (`20:5` means 20 strips and 5 loose).
+5. Click **Check rows**. Each problem is shown in red on its row; fix it and check again. Read the worked examples, and set the batches, units and value against the bill or your closing stock.
+6. Click **Import N rows**. Either everything is imported or nothing is. Nothing is saved before this step.
 
 A row whose name, or one of its other names, is already in your list adds stock to that item instead of creating a copy. A batch already in stock is refused, so stock can't be loaded twice. Correct a quantity with a stock count.
 
@@ -120,5 +123,6 @@ Most deliveries are simply entered from their bill (above). Use a purchase order
 2. Add lines: **Medicine**, **Quantity**, **Cost / unit**, **Add**.
 3. **Submit for approval**. Someone else, usually the Clinic Admin, must **Approve** or **Reject** it. Nobody can approve their own order.
 4. When the delivery arrives, **Receive delivery**: enter batch numbers and expiry dates, then **Add to stock**.
+5. When the supplier's bill comes, click **Enter the supplier bill** on the order (or choose the order under **Against purchase order** on the bill). Each bill line must match a batch received on the order; the bill records what you owe and the real cost, and **adds no stock again**. A bill entered for an approved order that was not received yet adds the stock and marks the order received. Each order takes one bill.
 
 Order statuses: **Draft → Awaiting approval → Approved → Received** (or **Rejected** / **Cancelled**).

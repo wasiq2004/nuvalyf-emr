@@ -35,3 +35,12 @@ export async function rateLimit(
 
   return { allowed: Number(row?.count ?? 0) <= limit };
 }
+
+/**
+ * Starts a key's window afresh. Used after a successful sign-in, so only
+ * failed attempts add up: guessing stays limited, while someone signing in
+ * and out all day at a counter is never locked out by their own sign-ins.
+ */
+export async function clearRateLimit(db: Queryable, key: string): Promise<void> {
+  await db.execute(sql`delete from sys.rate_limits where key = ${key}`);
+}

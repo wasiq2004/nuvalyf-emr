@@ -51,7 +51,12 @@ describe("alerts", () => {
     expect(stockFlags({ ...base, reorderLevel: 0, onHand: 0, batches: [{ id: "x", expiryDate: "2027-01-01", quantity: 0 }], lastMovedAt: null })).toEqual(["out"]);
     expect(stockFlags({ ...base, onHand: 8, lastMovedAt: now })).toEqual(["low"]);
     expect(stockFlags({ ...base, onHand: 20, batches: [{ id: "b", expiryDate: "2026-12-01", quantity: 20 }], lastMovedAt: now })).toEqual(["expiring"]);
-    expect(stockFlags({ ...base, onHand: 20, batches: [{ id: "b", expiryDate: "2026-10-01", quantity: 20 }], lastMovedAt: now })).toEqual(["expired"]);
+    // Only expired stock: nothing can be sold, so it is out as well as expired.
+    expect(stockFlags({ ...base, onHand: 20, batches: [{ id: "b", expiryDate: "2026-10-01", quantity: 20 }], lastMovedAt: now })).toEqual(["out", "expired"]);
+    // Expired units do not count towards the reorder level either.
+    expect(
+      stockFlags({ ...base, reorderLevel: 10, onHand: 25, batches: [{ id: "old", expiryDate: "2026-10-01", quantity: 20 }, { id: "new", expiryDate: "2028-01-01", quantity: 5 }], lastMovedAt: now }),
+    ).toEqual(["low", "expired"]);
     expect(stockFlags({ ...base, onHand: 20, lastMovedAt: new Date("2026-06-01T00:00:00Z") })).toEqual(["slow"]);
     // Newly received stock is not "slow".
     expect(stockFlags({ ...base, onHand: 20, lastMovedAt: new Date("2026-10-10T00:00:00Z") })).toEqual([]);

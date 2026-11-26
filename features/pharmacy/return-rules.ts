@@ -38,8 +38,18 @@ export function addValues(a: LineValue, b: LineValue): LineValue {
 
 export const emptyValue = (): LineValue => ({ ...ZERO });
 
-/** Debit note line: units back to the supplier at the batch cost plus GST. */
-export function purchaseReturnValue(unitCost: number, units: number, gstRate: number): { taxable: number; tax: number } {
-  const taxable = unitCost * units;
+/**
+ * Debit note line: units back to the supplier at the batch cost plus GST.
+ * With a pack cost (from the bill) the value is worked out per pack, so a
+ * whole strip goes back at exactly what was paid for it rather than at a
+ * per-tablet cost rounded to the paisa.
+ */
+export function purchaseReturnValue(
+  unitCost: number,
+  units: number,
+  gstRate: number,
+  pack?: { cost: number; size: number },
+): { taxable: number; tax: number } {
+  const taxable = pack && pack.size > 1 && pack.cost > 0 ? Math.round((pack.cost * units) / pack.size) : unitCost * units;
   return { taxable, tax: Math.round((taxable * gstRate) / 100) };
 }

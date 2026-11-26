@@ -7,10 +7,11 @@ import { withClinic, withPlatform } from "@/lib/db";
 import { verifyClinicLogin } from "@/features/auth/clinic-login.service";
 import { loadClinicContext } from "@/features/auth/clinic-context.service";
 import { beginMfaSetup, finishMfaSetup, mfaStatus, newMfaRecoveryCodes, resetStaffMfa, turnOffMfa } from "@/features/auth/mfa.service";
+import { clinicMfaRequired } from "@/features/auth/mfa";
 import { createStaff } from "@/features/staff/staff.service";
 import { verifyOperatorLogin } from "@/features/platform/operator-login.service";
 import { createOperator } from "@/features/platform/operators.service";
-import { beginOperatorMfaSetup, finishOperatorMfaSetup, resetOperatorMfa } from "@/features/platform/operator-mfa.service";
+import { beginOperatorMfaSetup, finishOperatorMfaSetup, operatorMfaStatus, resetOperatorMfa, turnOffOperatorMfa } from "@/features/platform/operator-mfa.service";
 import { totpCode } from "@/lib/auth/totp";
 import { hashPassword } from "@/lib/auth/passwords";
 
@@ -46,9 +47,22 @@ async function enrol(userId: string, at = Date.now()) {
 }
 
 describe("clinic staff", () => {
-  it("makes a Clinic Admin set it up before anything else opens", async () => {
+  it("is optional, for a Clinic Admin too: nothing is held back until it is set up", async () => {
+    expect(clinicMfaRequired(["clinic_admin"])).toBe(false);
     const state = await loadClinicContext(clinic.clinicId, adminId, await sessionVersion(adminId));
-    expect(state.status === "ok" && state.ctx.mustEnrollMfa).toBe(true);
+    expect(state.status === "ok" && state.ctx.mustEnrollMfa).toBe(false);
+  });
+
+  it("counts only failed sign-ins towards the account limit", async () => {
+    const email = `counter-${randomUUID().slice(0, 6)}@twostep.test`;
+    const staff = await asAdmin((tx) => createStaff(tx, clinic.clinicId, { firstName: "Cara", lastName: "Counter", email, roleKeys: ["pharmacist"] }, adminId));
+    await owner`update app.users set password_hash = ${await hashPassword(PASSWORD)}, must_change_password = false where id = ${staff.id}`;
+    const attempt = (password: string) => verifyClinicLogin({ clinicCode: clinic.code, email, password, meta: META });
+    // A counter computer: signing in and out all day never locks the account.
+    for (let i = 0; i < 15; i++) expect((await attempt(PASSWORD)).ok).toBe(true);
+    // Guessing still does: 10 wrong passwords, then even the right one waits.
+    for (let i = 0; i < 10; i++) expect(await attempt("wrong-password")).toEqual({ ok: false, reason: "invalid" });
+    expect(await attempt(PASSWORD)).toEqual({ ok: false, reason: "rate_limited" });
   });
 
   it("does not require it of other roles", async () => {
@@ -91,6 +105,28 @@ describe("clinic staff", () => {
     expect(failed.details).toMatchObject({ step: "two-step code" });
   });
 
+  it("skips the code only for a browser remembered today for this person", async () => {
+    let asked: { id: string; sessionVersion: number } | null = null;
+    const remembered = await verifyClinicLogin({
+      clinicCode: clinic.code,
+      email: clinic.adminEmail,
+      password: PASSWORD,
+      rememberedToday: (subject) => ((asked = subject), true),
+      meta: META,
+    });
+    expect(remembered).toMatchObject({ ok: true, twoStep: "remembered" });
+    // The token is checked against the person's id and current session version.
+    expect(asked).toMatchObject({ id: adminId, sessionVersion: await sessionVersion(adminId) });
+    const [event] = await owner`select details from app.audit_events where clinic_id = ${clinic.clinicId} and action = 'LOGIN' order by created_at desc limit 1`;
+    expect(event.details).toMatchObject({ method: "two-step remembered today" });
+
+    const notRemembered = await verifyClinicLogin({ clinicCode: clinic.code, email: clinic.adminEmail, password: PASSWORD, rememberedToday: () => false, meta: META });
+    expect(notRemembered).toEqual({ ok: false, reason: "mfa_required" });
+    // A remembered browser never helps with a wrong password.
+    const wrong = await verifyClinicLogin({ clinicCode: clinic.code, email: clinic.adminEmail, password: "wrong-password", rememberedToday: () => true, meta: META });
+    expect(wrong).toEqual({ ok: false, reason: "invalid" });
+  });
+
   it("signs in with a fresh code, once: the same code cannot be replayed", async () => {
     // The code used for set-up is spent; the next one (30 seconds on) is accepted within the drift window.
     const code = totpCode(secret, Date.now() + 30_000);
@@ -115,7 +151,8 @@ describe("clinic staff", () => {
     expect(await login(recovery[1])).toEqual({ ok: false, reason: "mfa_invalid" });
   });
 
-  it("will not let a Clinic Admin switch it off", async () => {
+  it("will not switch it off for a role the policy requires it of", async () => {
+    // TWO_STEP_REQUIRED_ROLES is empty today; the refusal still holds if a role is added back.
     const at = nextMoment();
     await expect(asAdmin((tx) => turnOffMfa(tx, adminId, totpCode(secret, at), true, new Date(at)))).rejects.toThrow(/required for your role/);
   });
@@ -128,10 +165,10 @@ describe("clinic staff", () => {
     expect(await sessionVersion(adminId)).toBe(before + 1);
     const [row] = await owner`select mfa_secret, mfa_enabled_at, mfa_recovery_hashes from app.users where id = ${adminId}`;
     expect(row).toMatchObject({ mfa_secret: null, mfa_enabled_at: null, mfa_recovery_hashes: [] });
-    // The password alone signs in again, straight into setup.
+    // The password alone signs in again; setting it up again is up to them.
     expect((await login()).ok).toBe(true);
     const state = await loadClinicContext(clinic.clinicId, adminId, await sessionVersion(adminId));
-    expect(state.status === "ok" && state.ctx.mustEnrollMfa).toBe(true);
+    expect(state.status === "ok" && state.ctx.mustEnrollMfa).toBe(false);
   });
 
   it("lets staff whose role does not require it switch it off with a code", async () => {
@@ -146,14 +183,14 @@ describe("clinic staff", () => {
 });
 
 describe("console operators", () => {
-  it("require it, sign in only with a code, and can be reset by another Platform Admin", async () => {
+  it("sign in only with a code once it is on, and can be reset by another Platform Admin", async () => {
     const email = `op-${randomUUID().slice(0, 8)}@twostep.test`;
     const created = await withPlatform((db) => createOperator(db, { email, name: "Opal Operator", role: "operator", createdBy: null as unknown as string }));
     const opId = (created as { id: string }).id;
     await owner`update platform.operators set password_hash = ${await hashPassword(PASSWORD)}, must_change_password = false where id = ${opId}`;
     const signIn = (code?: string) => verifyOperatorLogin({ email, password: PASSWORD, code, meta: META });
 
-    expect((await signIn()).ok).toBe(true); // not set up yet: the session then forces setup
+    expect((await signIn()).ok).toBe(true); // not set up yet: optional, nothing is forced
     const { secret } = await withPlatform((db) => beginOperatorMfaSetup(db, opId));
     await withPlatform((db) => finishOperatorMfaSetup(db, opId, totpCode(secret, Date.now())));
     const [row] = await owner`select mfa_secret from platform.operators where id = ${opId}`;
@@ -166,5 +203,25 @@ describe("console operators", () => {
     await expect(withPlatform((db) => resetOperatorMfa(db, opId, opId))).rejects.toThrow(/cannot reset your own/);
     await withPlatform((db) => resetOperatorMfa(db, opId, randomUUID()));
     expect((await signIn()).ok).toBe(true);
+  });
+
+  it("can switch it off themselves with a current code, and skip the code on a browser remembered today", async () => {
+    const email = `op-${randomUUID().slice(0, 8)}@twostep.test`;
+    const created = await withPlatform((db) => createOperator(db, { email, name: "Omar Operator", role: "operator", createdBy: null as unknown as string }));
+    const opId = (created as { id: string }).id;
+    await owner`update platform.operators set password_hash = ${await hashPassword(PASSWORD)}, must_change_password = false where id = ${opId}`;
+    const enrolledAt = Date.now();
+    const { secret } = await withPlatform((db) => beginOperatorMfaSetup(db, opId));
+    await withPlatform((db) => finishOperatorMfaSetup(db, opId, totpCode(secret, enrolledAt), new Date(enrolledAt)));
+
+    const remembered = await verifyOperatorLogin({ email, password: PASSWORD, rememberedToday: () => true, meta: META });
+    expect(remembered).toMatchObject({ ok: true, twoStep: "remembered" });
+    expect(await verifyOperatorLogin({ email, password: PASSWORD, rememberedToday: () => false, meta: META })).toEqual({ ok: false, reason: "mfa_required" });
+
+    await expect(withPlatform((db) => turnOffOperatorMfa(db, opId, "000000"))).rejects.toThrow(/does not match/);
+    const at = enrolledAt + 60_000;
+    await withPlatform((db) => turnOffOperatorMfa(db, opId, totpCode(secret, at), new Date(at)));
+    expect((await withPlatform((db) => operatorMfaStatus(db, opId))).enabled).toBe(false);
+    expect((await verifyOperatorLogin({ email, password: PASSWORD, meta: META })).ok).toBe(true);
   });
 });

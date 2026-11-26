@@ -7,6 +7,7 @@ import { z } from "zod";
 import { verifyClinicLogin } from "@/features/auth/clinic-login.service";
 import { requestMetaFrom } from "@/lib/request";
 import { isValidSessionProof } from "./session-proof";
+import { rememberToday, rememberedTodayCheck } from "./two-step-cookie";
 
 const secure = (process.env.AUTH_URL ?? "").startsWith("https://");
 const prefix = secure ? "__Secure-" : "";
@@ -35,6 +36,8 @@ const credentialsSchema = z.object({
   email: z.string().trim().min(1).max(255),
   password: z.string().min(1).max(200),
   code: z.string().trim().max(20).optional(),
+  /** "Don't ask again on this computer today", ticked by default on the form. */
+  remember: z.string().optional(),
 });
 
 export const {
@@ -67,12 +70,17 @@ export const {
   providers: [
     Credentials({
       id: "clinic",
-      credentials: { clinicCode: {}, email: {}, password: {}, code: {} },
+      credentials: { clinicCode: {}, email: {}, password: {}, code: {}, remember: {} },
       async authorize(raw, request) {
         const parsed = credentialsSchema.safeParse(raw);
         if (!parsed.success) return null;
 
-        const result = await verifyClinicLogin({ ...parsed.data, meta: requestMetaFrom(request) });
+        const { remember, ...login } = parsed.data;
+        const result = await verifyClinicLogin({
+          ...login,
+          rememberedToday: await rememberedTodayCheck("clinic"),
+          meta: requestMetaFrom(request),
+        });
         if (!result.ok) {
           if (result.reason === "rate_limited") throw new RateLimited();
           if (result.reason === "clinic_suspended") throw new ClinicSuspended();
@@ -80,6 +88,10 @@ export const {
           if (result.reason === "mfa_required") throw new MfaRequired();
           if (result.reason === "mfa_invalid") throw new MfaInvalid();
           return null;
+        }
+
+        if (result.twoStep === "code" && result.trustSubject && remember === "on") {
+          await rememberToday("clinic", result.trustSubject, result.timezone);
         }
 
         return {

@@ -3,10 +3,10 @@
 // Form kit: every form in the app is an <ActionForm> calling a server action
 // built with clinicAction()/platformAction(). Field-level errors from the
 // server's zod validation appear under the matching field.
-import { createContext, useContext, useId, useState, useTransition } from "react";
+import { createContext, useContext, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import type { ActionResult } from "@/lib/action-result";
 import { cn } from "@/lib/utils";
 import { buttonClass, type ButtonSize, type ButtonVariant } from "./buttons";
@@ -46,9 +46,14 @@ export function ActionForm<R>({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // A second submit before the first returns (Enter after an auto-submit, a
+  // double click) would run the action twice.
+  const inFlight = useRef(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     const form = event.currentTarget;
     const data = new FormData(form);
     setPending(true);
@@ -61,6 +66,7 @@ export function ActionForm<R>({
     } catch {
       result = { ok: false, error: "Could not reach the server. Check your connection and try again." };
     }
+    inFlight.current = false;
     setPending(false);
 
     if (!result.ok) {
@@ -156,6 +162,42 @@ export function TextInput({
       className={cn(inputClass, "h-11", invalid && "border-red-400 dark:border-red-700", className)}
       {...props}
     />
+  );
+}
+
+/** A password box with a button that shows or hides what was typed. */
+export function PasswordInput({
+  name,
+  className,
+  ...props
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & { name: string }) {
+  const { id, invalid } = useFieldProps(name);
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        id={props.id ?? id}
+        name={name}
+        type={visible ? "text" : "password"}
+        aria-invalid={invalid || undefined}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        className={cn(inputClass, "h-11 pr-11", invalid && "border-red-400 dark:border-red-700", className)}
+        {...props}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        disabled={props.disabled}
+        aria-label={visible ? "Hide what you typed" : "Show what you typed"}
+        aria-pressed={visible}
+        title={visible ? "Hide what you typed" : "Show what you typed"}
+        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-zinc-500 hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) disabled:opacity-40 dark:text-zinc-400 dark:hover:text-zinc-100"
+      >
+        {visible ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+      </button>
+    </div>
   );
 }
 

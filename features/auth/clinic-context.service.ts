@@ -7,6 +7,7 @@ import { MODULES, isModuleKey, type ModuleKey } from "@/lib/access/modules";
 import { resolvePermissions, type Permission } from "@/lib/access/permissions";
 import { homeForRoles } from "@/lib/access/roles";
 import { clinicMfaRequired } from "./mfa";
+import { emailEnabled } from "@/lib/email/config";
 
 export type ClinicContext = {
   clinicId: string;
@@ -25,6 +26,8 @@ export type ClinicContext = {
   mfaEnabled: boolean;
   /** Required for the role and not set up yet: nothing else opens until it is. */
   mustEnrollMfa: boolean;
+  /** Email sending is on and this address has not been confirmed with a code yet. */
+  mustVerifyEmail: boolean;
   roleKeys: string[];
   roleNames: string[];
   permissions: ReadonlySet<Permission>;
@@ -67,6 +70,7 @@ export async function loadClinicContext(
         registrationNumber: users.registrationNumber,
         mustChangePassword: users.mustChangePassword,
         mfaEnabledAt: users.mfaEnabledAt,
+        emailVerifiedAt: users.emailVerifiedAt,
       })
       .from(users)
       .where(eq(users.id, userId))
@@ -120,6 +124,7 @@ export async function loadClinicContext(
         mustChangePassword: user.mustChangePassword,
         mfaEnabled: Boolean(user.mfaEnabledAt),
         mustEnrollMfa: clinicMfaRequired(roleKeys) && !user.mfaEnabledAt,
+        mustVerifyEmail: emailEnabled() && !user.emailVerifiedAt,
         roleKeys,
         roleNames,
         permissions,

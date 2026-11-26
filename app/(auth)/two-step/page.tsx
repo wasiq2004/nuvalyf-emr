@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AuthLayout, Notice } from "@/components/app/auth-layout";
 import { requireClinic } from "@/lib/auth/clinic-session";
 import { withClinic } from "@/lib/db";
@@ -18,7 +19,7 @@ export default async function TwoStepPage() {
       accent="clinic"
       badge={ctx.clinicName}
       heading={<>A code from your phone, as well as your password.</>}
-      subheading="Someone who learns your password still cannot sign in without your phone."
+      subheading="Optional. Someone who learns your password still cannot sign in without your phone, and each computer asks for the code only once a day."
       title="Two-step sign-in"
       description={`Signed in as ${ctx.email}`}
     >
@@ -29,6 +30,11 @@ export default async function TwoStepPage() {
         </Notice>
       )}
       <ClinicTwoStep enabled={status.enabled} required={required} home={ctx.home} />
+      {!ctx.mustEnrollMfa && (
+        <Link href="/account" className="block text-center text-sm font-medium text-(--accent-text) hover:underline">
+          Back to my account
+        </Link>
+      )}
     </AuthLayout>
   );
 }

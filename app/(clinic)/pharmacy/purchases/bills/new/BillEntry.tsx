@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2, PackageCheck, Plus, Trash2 } from "lucide-react";
+import { Info, Loader2, PackageCheck, Plus, Trash2 } from "lucide-react";
 import { inputClass } from "@/components/app/form";
 import { buttonClass } from "@/components/app/buttons";
 import { Panel } from "@/components/app/page";
@@ -78,8 +78,12 @@ function asInput(line: Line) {
   };
 }
 
+type BillableOrder = { id: string; number: string; supplierId: string; status: string };
+
 export function BillEntry({
   suppliers,
+  orders,
+  initialOrder,
   today,
   locale,
   currency,
@@ -87,6 +91,9 @@ export function BillEntry({
   canAddSuppliers,
 }: {
   suppliers: { id: string; name: string }[];
+  /** Approved or received orders with no bill yet. */
+  orders: BillableOrder[];
+  initialOrder: BillableOrder | null;
   today: string;
   locale: string;
   currency: string;
@@ -95,7 +102,12 @@ export function BillEntry({
 }) {
   const router = useRouter();
   const [key] = useState(() => crypto.randomUUID());
-  const [supplierId, setSupplierId] = useState(suppliers.length === 1 ? suppliers[0].id : "");
+  const [supplierId, setSupplierId] = useState(initialOrder?.supplierId ?? (suppliers.length === 1 ? suppliers[0].id : ""));
+  const [orderId, setOrderId] = useState(initialOrder?.id ?? "");
+  const supplierOrders = orders.filter((o) => o.supplierId === supplierId);
+  const order = supplierOrders.find((o) => o.id === orderId) ?? null;
+  // Received on the order already: this bill records what is owed, no stock is added.
+  const alreadyInStock = order?.status === "received";
   const [billNo, setBillNo] = useState("");
   const [billDate, setBillDate] = useState(today);
   const [notes, setNotes] = useState("");
@@ -120,6 +132,7 @@ export function BillEntry({
       billDate,
       notes,
       updatePrices,
+      purchaseOrderId: order?.id ?? "",
       idempotencyKey: key,
       lines: lines.map((l) => ({
         drugId: l.item!.id,
@@ -140,7 +153,7 @@ export function BillEntry({
       toast.error(result.fieldErrors ? `Check the bill: ${Object.values(result.fieldErrors)[0]}` : result.error);
       return;
     }
-    toast.success(`Bill ${result.data.number} saved: ${result.data.units} units added to stock`);
+    toast.success(alreadyInStock ? `Bill ${result.data.number} saved against order ${order!.number}` : `Bill ${result.data.number} saved: ${result.data.units} units added to stock`);
     if (result.data.learned.length) toast.info(`Remembered: ${result.data.learned.join(", ")}`);
     router.push(`/pharmacy/purchases/bills/${result.data.billId}`);
   }
@@ -154,7 +167,15 @@ export function BillEntry({
               Supplier
             </label>
             <div className="mt-1.5 flex flex-wrap gap-2">
-              <select id="bill-supplier" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className={cn(inputClass, "h-11 min-w-[12rem] flex-1")}>
+              <select
+                id="bill-supplier"
+                value={supplierId}
+                onChange={(e) => {
+                  setSupplierId(e.target.value);
+                  setOrderId("");
+                }}
+                className={cn(inputClass, "h-11 min-w-[12rem] flex-1")}
+              >
                 <option value="">Choose a supplier</option>
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -174,6 +195,29 @@ export function BillEntry({
             <input type="date" value={billDate} max={today} onChange={(e) => setBillDate(e.target.value)} className={cn(inputClass, "mt-1.5 h-11")} />
           </label>
         </div>
+        {supplierOrders.length > 0 && (
+          <div className="mt-5 space-y-2">
+            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+              Against purchase order <span className="font-normal text-zinc-500">(optional)</span>
+              <select value={orderId} onChange={(e) => setOrderId(e.target.value)} className={cn(inputClass, "mt-1.5 h-11 max-w-md")}>
+                <option value="">No order</option>
+                {supplierOrders.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.number} · {o.status === "received" ? "received, not billed" : "approved, not received"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {order && (
+              <p className="flex items-start gap-2 rounded-xl bg-(--accent-soft) px-3 py-2 text-sm text-(--accent-text)">
+                <Info className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />
+                {alreadyInStock
+                  ? `${order.number} was already received into stock. Each line must match a batch from that delivery; saving records what is owed and adds no stock.`
+                  : `Saving adds this stock and marks ${order.number} as received.`}
+              </p>
+            )}
+          </div>
+        )}
       </Panel>
 
       <Panel
@@ -304,10 +348,10 @@ export function BillEntry({
               <span className="text-zinc-500">Bill total</span>
               <span className="text-3xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50">{money(totals.total)}</span>
             </div>
-            <p className="text-right text-xs text-zinc-500">{totals.units} units into stock</p>
+            <p className="text-right text-xs text-zinc-500">{alreadyInStock ? `${totals.units} units, already in stock` : `${totals.units} units into stock`}</p>
             <button type="button" onClick={save} disabled={!ready || pending} className={buttonClass("primary", "lg", "mt-2 w-full")}>
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PackageCheck className="h-4 w-4" />}
-              Save bill &amp; add to stock
+              {alreadyInStock ? "Save bill" : "Save bill & add to stock"}
             </button>
             {!ready && (
               <p className="text-center text-xs text-zinc-500">{headerProblem ?? `Line ${firstLineProblem + 1}: ${problems[firstLineProblem]}`}</p>

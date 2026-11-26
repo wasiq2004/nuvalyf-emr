@@ -1,0 +1,3 @@
+ALTER TABLE "app"."purchase_bills" ADD COLUMN "purchase_order_id" uuid;--> statement-breakpoint
+ALTER TABLE "app"."purchase_bills" ADD CONSTRAINT "purchase_bills_order_fk" FOREIGN KEY ("clinic_id","purchase_order_id") REFERENCES "app"."purchase_orders"("clinic_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "purchase_bills_order_idx" ON "app"."purchase_bills" USING btree ("purchase_order_id") WHERE "app"."purchase_bills"."purchase_order_id" IS NOT NULL;

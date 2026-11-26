@@ -6,6 +6,8 @@ import { forbidden, redirect } from "next/navigation";
 import { platformAuth } from "@/lib/auth/platform-auth";
 import { withPlatform } from "@/lib/db";
 import { operators } from "@/lib/db/schema";
+import { OPERATOR_TWO_STEP_REQUIRED } from "@/features/auth/mfa";
+import { emailEnabled } from "@/lib/email/config";
 
 export type OperatorRole = "platform_admin" | "operator";
 
@@ -16,8 +18,10 @@ export type OperatorContext = {
   role: OperatorRole;
   mustChangePassword: boolean;
   mfaEnabled: boolean;
-  /** Every operator uses two-step sign-in; nothing opens until it is set up. */
+  /** Two-step is required for operators (OPERATOR_TWO_STEP_REQUIRED) and not set up yet. */
   mustEnrollMfa: boolean;
+  /** Email sending is on and this address has not been confirmed with a code yet. */
+  mustVerifyEmail: boolean;
 };
 
 type OperatorSessionState = { status: "ok"; ctx: OperatorContext } | { status: "signed_out" | "disabled" | "expired" };
@@ -28,7 +32,7 @@ export const getOperatorSession = cache(async (): Promise<OperatorSessionState> 
 
   const [operator] = await withPlatform((db) =>
     db
-      .select({ id: operators.id, email: operators.email, name: operators.name, role: operators.role, status: operators.status, sessionVersion: operators.sessionVersion, mustChangePassword: operators.mustChangePassword, mfaEnabledAt: operators.mfaEnabledAt })
+      .select({ id: operators.id, email: operators.email, name: operators.name, role: operators.role, status: operators.status, sessionVersion: operators.sessionVersion, mustChangePassword: operators.mustChangePassword, mfaEnabledAt: operators.mfaEnabledAt, emailVerifiedAt: operators.emailVerifiedAt })
       .from(operators)
       .where(eq(operators.id, session.oid!))
       .limit(1),
@@ -46,14 +50,15 @@ export const getOperatorSession = cache(async (): Promise<OperatorSessionState> 
       role: operator.role as OperatorRole,
       mustChangePassword: operator.mustChangePassword,
       mfaEnabled: Boolean(operator.mfaEnabledAt),
-      mustEnrollMfa: !operator.mfaEnabledAt,
+      mustEnrollMfa: OPERATOR_TWO_STEP_REQUIRED && !operator.mfaEnabledAt,
+      mustVerifyEmail: emailEnabled() && !operator.emailVerifiedAt,
     },
   };
 });
 
 /** Page guard for the operations console. */
 export async function requireOperator(
-  options: { role?: OperatorRole; allowPendingPasswordChange?: boolean; allowPendingMfa?: boolean } = {},
+  options: { role?: OperatorRole; allowPendingPasswordChange?: boolean; allowPendingMfa?: boolean; allowPendingEmail?: boolean } = {},
 ): Promise<OperatorContext> {
   const state = await getOperatorSession();
   if (state.status !== "ok") {
@@ -63,7 +68,10 @@ export async function requireOperator(
   if (ctx.mustChangePassword && !options.allowPendingPasswordChange) {
     redirect("/platform/account/password");
   }
-  if (ctx.mustEnrollMfa && !options.allowPendingMfa && !options.allowPendingPasswordChange) {
+  if (ctx.mustVerifyEmail && !options.allowPendingEmail && !options.allowPendingPasswordChange) {
+    redirect("/platform/account/verify-email");
+  }
+  if (ctx.mustEnrollMfa && !options.allowPendingMfa && !options.allowPendingPasswordChange && !options.allowPendingEmail) {
     redirect("/platform/account/two-step");
   }
   if (options.role === "platform_admin" && ctx.role !== "platform_admin") {

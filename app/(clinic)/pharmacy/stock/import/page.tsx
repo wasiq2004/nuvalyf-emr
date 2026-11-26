@@ -11,6 +11,7 @@ import { formatMoney } from "@/lib/money";
 import { getClinicSettings } from "@/features/settings/settings.service";
 import { listStockImports } from "@/features/pharmacy/stock-import.service";
 import { STOCK_TEMPLATE_CSV } from "@/features/pharmacy/stock-import-rules";
+import { getAiSettings } from "@/features/ai/ai-config.service";
 import { StockImportFlow } from "./StockImportFlow";
 import { ReverseImport } from "./ReverseImport";
 
@@ -20,7 +21,11 @@ const Col = ({ children }: { children: React.ReactNode }) => <span className="fo
 
 export default async function StockImportPage() {
   const ctx = await requireClinic({ permission: ["stock:manage", "medicine:manage"], module: "pharmacy" });
-  const { jobs, currency } = await withClinic({ clinicId: ctx.clinicId, userId: ctx.userId }, async (tx) => ({ jobs: await listStockImports(tx), currency: (await getClinicSettings(tx, ctx.clinicId)).currency }));
+  const { jobs, currency, ai } = await withClinic({ clinicId: ctx.clinicId, userId: ctx.userId }, async (tx) => ({
+    jobs: await listStockImports(tx),
+    currency: (await getClinicSettings(tx, ctx.clinicId)).currency,
+    ai: await getAiSettings(tx, ctx.clinicId),
+  }));
   const totals = (summary: unknown) => summary as { units?: number; costValue?: string; mrpValue?: string; batches?: number };
   const template = `data:text/csv;charset=utf-8,${encodeURIComponent(STOCK_TEMPLATE_CSV)}`;
 
@@ -32,7 +37,7 @@ export default async function StockImportPage() {
       <PageHeader
         icon={FileUp}
         title="Import items & stock"
-        description="Bring your item list and opening stock in from your old software or a spreadsheet. The whole file is checked first; if any row has a problem, nothing is imported. Opening stock goes in once: a batch already in stock is refused."
+        description="Bring medicines and opening stock in from a spreadsheet, or from a photo or screenshot of a bill or stock list. You check every row on screen first; if any row has a problem, nothing is imported. Opening stock goes in once: a batch already in stock is refused."
         actions={
           <a href={template} download="nuvalyf-items-stock-template.csv" className={buttonClass("secondary", "md")}>
             <Download className="h-4 w-4" /> Template CSV
@@ -76,8 +81,20 @@ export default async function StockImportPage() {
         <p className="mt-2 text-xs text-zinc-500">Batch numbers such as 00123 lose their zeros if Excel opens the file. Format the batch column as Text before saving. Afterwards, use Compare with stock here to check every batch against the old software&apos;s closing stock.</p>
       </Panel>
 
-      <Panel title="Upload">
-        <StockImportFlow currency={currency} />
+      <Panel title="Add medicines" description="Rows from a file or a photo appear below for you to check and correct before anything is saved.">
+        {ai.connected.length === 0 && (
+          <p className="mb-4 text-xs text-zinc-500">
+            Reading photos and screenshots needs the clinic&apos;s own OpenAI or Gemini key.{" "}
+            {can(ctx, "settings:manage") ? (
+              <Link href="/settings/ai" className="font-medium text-(--accent-text) hover:underline">
+                Add a key in AI services
+              </Link>
+            ) : (
+              "A Clinic Admin can add one in Settings › AI services."
+            )}
+          </p>
+        )}
+        <StockImportFlow currency={currency} photoProviders={ai.connected} />
       </Panel>
 
       <Panel flush title="Recent imports">

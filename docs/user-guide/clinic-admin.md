@@ -14,9 +14,10 @@ Work through these in order when your clinic is new:
 4. **Schedules:** each doctor's weekly hours and the services they offer.
 5. **Medicines & catalogues:** review the starter medicine list; add your own medicines, consumables, instruments and lab tests. If the pharmacy is moving from other software, the pharmacist can import the item list and opening stock (see the [Pharmacist guide](pharmacist.md#importing-items-and-opening-stock)).
 6. **Messaging** (if your plan includes WhatsApp): connect your WhatsApp Business number.
-7. **Import patients** if you are moving from another system.
+7. **AI services** (optional, with the pharmacy): connect your clinic's OpenAI or Gemini account so the pharmacy can read photos of bills and stock lists.
+8. **Import patients** if you are moving from another system.
 
-Your own account must use two-step sign-in (see [Signing in](README.md#two-step-sign-in)). If you lose your phone and recovery codes, another Clinic Admin can reset it; if you are the only one, the platform's Super Admin can rescue your account.
+Turn on two-step sign-in for your own account: your role can see every patient's record and change who has access (see [Signing in](README.md#two-step-sign-in)). It is optional for everyone, so encourage your staff to turn it on too. If you lose your phone and recovery codes, another Clinic Admin can reset it; if you are the only one, the platform's Super Admin can rescue your account.
 
 ## Clinic settings
 
@@ -37,6 +38,8 @@ To add someone:
 2. Enter their name and **Email (sign-in)**, and tick their **Roles**. A person can hold several roles.
 3. For doctors, fill in **Doctor details**: specialty, **Medical registration number** and **Registration council**. Without a registration number a doctor cannot sign consultations.
 4. Click **Create account**, copy the one-time password and give it to them in person or securely. It is shown only once.
+
+In the staff list, **Email not confirmed** means that person has not yet entered the code emailed to them at their first sign-in. Changing someone's email asks them to confirm the new address at their next sign-in.
 
 Open a staff member to edit their profile and roles (**Save changes**), **Issue new password** if they forget theirs, **Reset** their two-step sign-in if they lose their phone, or **Disable** their account when they leave. Disabling signs them out at once; their past work stays in the record. **Enable** restores access.
 
@@ -101,6 +104,17 @@ You need a WhatsApp Business account with the Cloud API set up in Meta Business 
 Messages go only to patients who have agreed (see **Messaging consent** on each patient's page). Sending happens in the background; the stats at the top show what was sent, what is waiting and what failed.
 
 To send a broadcast, see **Broadcasts** in the [Receptionist guide](receptionist.md#broadcasts).
+
+## AI services
+
+The pharmacy can read photos and screenshots of supplier bills and stock lists into rows that staff check before importing. It uses your clinic's own AI account: your key is used only for your clinic, and OpenAI or Google bills you directly.
+
+1. Create a key: for **OpenAI** at platform.openai.com (API keys); for **Gemini** at aistudio.google.com (Get API key), on a Google Cloud project with billing turned on. On Google's free tier, Google may use what is sent to improve its products.
+2. In **AI services**, paste the key into **OpenAI API key** or **Gemini API key** and click **Save**. You can connect one or both. The key is stored encrypted and never shown again; the badge shows its last 4 characters so you can tell which key is stored.
+3. Click **Check OpenAI key** or **Check Gemini key** to confirm it works. This costs nothing.
+4. With both connected, choose which one is **Offer first**. Each person can pick the other on the import page, and if one is unavailable the other reads the photo.
+
+To replace a key, paste the new one and save. To disconnect, tick **Remove the key** and save. Leave **Model** blank unless your provider tells you to use another model; it must be able to read images.
 
 ## Importing patients
 

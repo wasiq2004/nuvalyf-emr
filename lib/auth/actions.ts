@@ -48,6 +48,8 @@ type ClinicActionConfig<S extends z.ZodType> = {
   allowPendingPasswordChange?: boolean;
   /** Two-step setup itself must work while setup is pending. */
   allowPendingMfa?: boolean;
+  /** Confirming the email address must work while it is pending. */
+  allowPendingEmail?: boolean;
 };
 
 export type ActionMeta = {
@@ -70,7 +72,10 @@ export function clinicAction<S extends z.ZodType, R>(
     if (session.mustChangePassword && !config.allowPendingPasswordChange) {
       return fail("Please change your password before continuing.");
     }
-    if (session.mustEnrollMfa && !config.allowPendingMfa && !config.allowPendingPasswordChange) {
+    if (session.mustVerifyEmail && !config.allowPendingEmail && !config.allowPendingPasswordChange) {
+      return fail("Confirm your email address before continuing.");
+    }
+    if (session.mustEnrollMfa && !config.allowPendingMfa && !config.allowPendingPasswordChange && !config.allowPendingEmail) {
       return fail("Set up two-step sign-in before continuing.");
     }
     if (config.module && !session.modules.has(config.module)) {
@@ -127,6 +132,7 @@ type PlatformActionConfig<S extends z.ZodType> = {
   schema: S;
   allowPendingPasswordChange?: boolean;
   allowPendingMfa?: boolean;
+  allowPendingEmail?: boolean;
 };
 
 export function platformAction<S extends z.ZodType, R>(
@@ -142,7 +148,10 @@ export function platformAction<S extends z.ZodType, R>(
     if (operator.mustChangePassword && !config.allowPendingPasswordChange) {
       return fail("Please change your password before continuing.");
     }
-    if (operator.mustEnrollMfa && !config.allowPendingMfa && !config.allowPendingPasswordChange) {
+    if (operator.mustVerifyEmail && !config.allowPendingEmail && !config.allowPendingPasswordChange) {
+      return fail("Confirm your email address before continuing.");
+    }
+    if (operator.mustEnrollMfa && !config.allowPendingMfa && !config.allowPendingPasswordChange && !config.allowPendingEmail) {
       return fail("Set up two-step sign-in before continuing.");
     }
     if (config.role === "platform_admin" && operator.role !== "platform_admin") {

@@ -9,7 +9,7 @@ There are two console roles:
 
 ## Signing in
 
-Open `/platform/login` (**Operator sign-in**), enter your **Email** and **Password** and click **Sign in to console**, then the 6-digit code from your authenticator app. Every operator must use two-step sign-in: you set it up the first time you sign in (see [Two-step sign-in](README.md#two-step-sign-in)). Console sessions last one hour from sign-in. Change your password under **My password** (at least 12 characters).
+Open `/platform/login` (**Operator sign-in**), enter your **Email** and **Password** and click **Sign in to console**, then the 6-digit code from your authenticator app if two-step sign-in is on. It is optional but strongly recommended for operators, who can suspend every clinic: turn it on under **Two-step sign-in** in the console menu (see [Two-step sign-in](README.md#two-step-sign-in)). The first time, you also confirm your email with a 6-digit code sent to it. Console sessions last one hour from sign-in. Change your password under **My password** (at least 12 characters).
 
 ## The estate
 

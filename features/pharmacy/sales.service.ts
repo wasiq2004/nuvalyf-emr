@@ -10,6 +10,7 @@ import {
   drugs,
   encounters,
   patients,
+  pharmacyCustomers,
   pharmacySaleItems,
   pharmacySales,
   prescriptionItems,
@@ -196,6 +197,9 @@ async function doSell(tx: Tx, clinicId: string, input: Omit<SaleInput, "idempote
   );
 
   if (input.method === "credit" && customer?.creditLimit) {
+    // Locked like recordReceipt does: two counters selling on credit to the
+    // same customer at once must not both pass the limit.
+    await tx.select({ id: pharmacyCustomers.id }).from(pharmacyCustomers).where(eq(pharmacyCustomers.id, customer.id)).for("update");
     const owed = await customerBalance(tx, customer.id);
     if (owed + priced.total > toMinor(customer.creditLimit)) {
       throw new AppError(`${customer.name} would owe ${fromMinor(owed + priced.total)}, above their credit limit of ${customer.creditLimit}.`);

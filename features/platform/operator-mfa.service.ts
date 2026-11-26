@@ -6,7 +6,7 @@ import type { Queryable } from "@/lib/db";
 import { operators } from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
 import { otpauthQr } from "@/lib/auth/totp-qr";
-import { MFA_OFF, confirmEnrollment, regenerateRecoveryCodes, startEnrollment, type MfaRow } from "@/features/auth/mfa";
+import { MFA_OFF, OPERATOR_TWO_STEP_REQUIRED, confirmEnrollment, disableOwn, regenerateRecoveryCodes, startEnrollment, type MfaRow } from "@/features/auth/mfa";
 
 async function row(db: Queryable, id: string): Promise<MfaRow & { email: string }> {
   const [operator] = await db
@@ -43,6 +43,12 @@ export async function newOperatorRecoveryCodes(db: Queryable, id: string, code: 
   const { recoveryCodes, update } = regenerateRecoveryCodes(await row(db, id), code, now);
   await db.update(operators).set({ ...update, updatedAt: now }).where(eq(operators.id, id));
   return { recoveryCodes };
+}
+
+/** The operator switches their own two-step sign-in off; needs a current code. */
+export async function turnOffOperatorMfa(db: Queryable, id: string, code: string, now = new Date()) {
+  const update = disableOwn(await row(db, id), code, now, OPERATOR_TWO_STEP_REQUIRED);
+  await db.update(operators).set({ ...update, updatedAt: now }).where(eq(operators.id, id));
 }
 
 /** A Platform Admin clears another operator's two-step sign-in (lost phone). */

@@ -80,7 +80,8 @@ export async function createPurchaseReturn(tx: Tx, clinicId: string, input: Purc
       const billLine = billLines.find((b) => b.batchId === batch.id);
       const gstRate = Number(billLine?.gstRate ?? item.gstRate ?? 0);
       const unitCost = toMinor(batch.unitCost ?? "0");
-      const value = purchaseReturnValue(unitCost, l.quantity, gstRate);
+      const pack = batch.packCost && batch.packSize ? { cost: toMinor(batch.packCost), size: batch.packSize } : undefined;
+      const value = purchaseReturnValue(unitCost, l.quantity, gstRate, pack);
       return { batch, item, quantity: l.quantity, unitCost, gstRate, billLine, ...value };
     });
     const billIds = [...new Set(lines.map((l) => l.billLine?.billId).filter(Boolean))];

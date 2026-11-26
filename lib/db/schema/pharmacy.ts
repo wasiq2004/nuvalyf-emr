@@ -395,11 +395,19 @@ export const purchaseBills = appSchema.table(
     taxTotal: numeric("tax_total", { precision: 12, scale: 2 }).notNull(),
     total: numeric("total", { precision: 12, scale: 2 }).notNull(),
     notes: varchar("notes", { length: 500 }),
+    /**
+     * The purchase order this bill settles. If the order was already received
+     * into stock, the bill only records what is owed; otherwise the bill adds
+     * the stock and closes the order. One bill per order.
+     */
+    purchaseOrderId: uuid("purchase_order_id"),
     enteredBy: uuid("entered_by").notNull(),
     createdAt: createdAt(),
   },
   (t) => [
     unique("purchase_bills_clinic_id_id_key").on(t.clinicId, t.id),
+    foreignKey({ name: "purchase_bills_order_fk", columns: [t.clinicId, t.purchaseOrderId], foreignColumns: [purchaseOrders.clinicId, purchaseOrders.id] }),
+    uniqueIndex("purchase_bills_order_idx").on(t.purchaseOrderId).where(sql`${t.purchaseOrderId} IS NOT NULL`),
     uniqueIndex("purchase_bills_number_idx").on(t.clinicId, t.number),
     uniqueIndex("purchase_bills_supplier_bill_idx").on(t.clinicId, t.supplierId, t.billNo),
     foreignKey({ name: "purchase_bills_supplier_fk", columns: [t.clinicId, t.supplierId], foreignColumns: [suppliers.clinicId, suppliers.id] }),

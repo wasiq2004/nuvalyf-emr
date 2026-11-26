@@ -82,6 +82,8 @@ jobs:
       # DATABASE_SSL, so CI states its plain connection by name.
       DATABASE_SSL: disable
       WHATSAPP_DRIVER: log
+      # Every account confirms its email once; the log driver sends nothing.
+      EMAIL_DRIVER: log
       E2E_BASE_URL: http://localhost:3000
 
     steps:

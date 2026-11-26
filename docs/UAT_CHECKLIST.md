@@ -124,12 +124,19 @@ User acceptance testing with the pilot clinic, run on the staging server with re
 | 7.13 | The old software's item list and stock imported from CSV; a file with a bad row imports nothing | ✓ | | |
 | 7.14 | Counter sale of whole strips and loose tablets in one sale: strip at its MRP, tablets at the tablet price; stock falls by the right number of tablets | ✓ | | |
 | 7.15 | A strip cannot be dispensed against a course shorter than the strip; loose tablets can | ✓ | | |
+| 7.16 | Clinic Admin connects the clinic's own OpenAI or Gemini key in AI services; Check key succeeds; only the last 4 characters are shown | | | |
+| 7.17 | A real supplier-bill photo is read into rows with each connected AI; another clinic without a key sees only CSV import | | | |
 
 ## 1a. Security for licensing
 
 | # | Check | Tested | Pass | Notes |
 |---|---|---|---|---|
-| 1a.1 | A Clinic Admin cannot open anything until two-step sign-in is set up | ✓ | | |
+| 1a.1 | Two-step sign-in is optional: anyone can turn it on, and off again with a current code | ✓ | | |
+| 1a.1b | With "Don't ask again on this computer today" ticked, the same browser asks only for the password until midnight; another browser, or an unticked box, asks for the code | ✓ | | |
+| 1a.1c | The eye button shows and hides the password | ✓ | | |
+| 1a.1d | With SMTP set, a new account's first sign-in emails a 6-digit code; entering it opens NuvaLyf, and later sign-ins do not ask again | ✓ | | |
+| 1a.1e | Changing a staff member's email asks them to confirm the new address | ✓ | | |
+| 1a.1f | On the server: the code email arrives from the clinic's Gmail address within a minute | | | |
 | 1a.2 | Signing in asks for the code after the password; a wrong or reused code is refused | ✓ | | |
 | 1a.3 | A recovery code works once | ✓ | | |
 | 1a.4 | Another administrator resets a lost phone; the person sets it up again | ✓ | | |

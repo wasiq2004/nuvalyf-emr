@@ -24,6 +24,9 @@ const field = (table: string, column: string, kind: EncryptedField["kind"] = "te
 
 export const ENCRYPTED_FIELDS: EncryptedField[] = [
   { table: "whatsapp_config", column: "access_token_encrypted", key: "clinic_id", kind: "text", context: "whatsapp_config.access_token_encrypted", guarded: false },
+  // Each clinic's own AI service keys.
+  { ...field("ai_config", "openai_key", "text", false), key: "clinic_id" },
+  { ...field("ai_config", "gemini_key", "text", false), key: "clinic_id" },
   // Consultation notes, locked once the consultation is signed.
   field("encounters", "chief_complaint"),
   field("encounters", "history"),

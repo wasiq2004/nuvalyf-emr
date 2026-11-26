@@ -5,6 +5,7 @@ import type { Tx } from "@/lib/db";
 import { roles, userRoles, users } from "@/lib/db/schema";
 import { AppError, isUniqueViolation } from "@/lib/errors";
 import { generateOneTimePassword, hashPassword } from "@/lib/auth/passwords";
+import { EMAIL_CODE_CLEARED } from "@/features/auth/email-code-rules";
 
 export type StaffInput = {
   firstName: string;
@@ -31,6 +32,8 @@ export type StaffListItem = {
   status: string;
   mustChangePassword: boolean;
   mfaEnabled: boolean;
+  /** Confirmed with a code sent to the address. */
+  emailVerified: boolean;
   lastLoginAt: Date | null;
   createdAt: Date;
   roles: { key: string; name: string }[];
@@ -52,6 +55,7 @@ export async function listStaff(tx: Tx): Promise<StaffListItem[]> {
       status: users.status,
       mustChangePassword: users.mustChangePassword,
       mfaEnabledAt: users.mfaEnabledAt,
+      emailVerifiedAt: users.emailVerifiedAt,
       lastLoginAt: users.lastLoginAt,
       createdAt: users.createdAt,
     })
@@ -75,6 +79,7 @@ export async function listStaff(tx: Tx): Promise<StaffListItem[]> {
     status: u.status,
     mustChangePassword: u.mustChangePassword,
     mfaEnabled: Boolean(u.mfaEnabledAt),
+    emailVerified: Boolean(u.emailVerifiedAt),
     lastLoginAt: u.lastLoginAt,
     createdAt: u.createdAt,
     roles: grants.filter((g) => g.userId === u.id).map(({ key, name }) => ({ key, name })),
@@ -179,7 +184,12 @@ export async function updateStaff(
   try {
     await tx
       .update(users)
-      .set({ ...profileValues(input), updatedAt: new Date() })
+      .set({
+        ...profileValues(input),
+        // A new address is confirmed again, with a code sent to it.
+        ...(input.email.trim().toLowerCase() !== current.email.trim().toLowerCase() ? { emailVerifiedAt: null, ...EMAIL_CODE_CLEARED } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(users.id, userId));
   } catch (error) {
     if (isUniqueViolation(error)) throw new AppError("A staff account with this email already exists in this clinic.");

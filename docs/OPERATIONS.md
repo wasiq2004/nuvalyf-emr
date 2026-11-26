@@ -88,6 +88,28 @@ clinic.example.com {
 
 Set `WEB_PORT` if 3000 is taken.
 
+### Email (sign-in codes)
+
+With `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` all set, every staff account and console operator confirms its email address once, with a 6-digit code, at its next sign-in. Missing any of the three switches it off. **Existing accounts are asked too, the first time they sign in after it is switched on.**
+
+Gmail or Google Workspace:
+
+1. On the sending Google account, turn on 2-Step Verification.
+2. Google Account > Security > **App passwords**: create one for "NuvaLyf". Copy the 16 characters.
+3. Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_USER` (the full address), `SMTP_PASSWORD` (the App Password, not the account password) and `SMTP_FROM`, e.g. `NuvaLyf <no-reply@yourclinic.com>`; with Gmail it must be `SMTP_USER` or one of its aliases. Port 587 with `SMTP_SECURE=false` also works (STARTTLS, required).
+4. Redeploy, then sign in with a new account and check the code arrives. A failed send is logged as `[email] could not send to a***@...` with the server's reason.
+
+Gmail sends up to about 500 emails a day from a personal account (2,000 for Workspace); one per account is needed. Connections use TLS 1.2 or later. Codes expire in 10 minutes, five wrong entries need a new code, a new code can be sent once a minute and eight an hour, and only an HMAC of each code is stored. Sends, confirmations and wrong codes are audited (`EMAIL_CODE_SENT`, `EMAIL_VERIFIED`, `EMAIL_CODE_FAILED`). For development, `EMAIL_DRIVER=log` sends nothing and prints the code in the server console.
+
+### Reading medicine photos: each clinic's own OpenAI or Gemini key
+
+There is no server-wide AI key. Each clinic's Clinic Admin connects the clinic's own OpenAI and/or Google Gemini account in **Settings › AI services**, so each clinic pays its provider directly and one clinic's key is never used for another. The server needs only `DATA_ENCRYPTION_KEY`: keys are stored in `app.ai_config` encrypted with AES-256-GCM (bound to their column, covered by `npm run ops:rotate-key`), protected by row-level security, never sent back to the browser (only their last 4 characters), and decrypted only for the moment of a request. Saving, replacing or removing a key is audited (`AI_SETTINGS_UPDATED`, without the key).
+
+- **OpenAI:** Responses API, strict JSON schema, `store: false`. Default model `gpt-5-mini`; the clinic can set another.
+- **Google Gemini:** `generateContent` with a JSON response schema. Default model `gemini-2.5-flash`. Clinics should use a key from a project with billing on: on the free tier Google may use requests to improve its products.
+
+With both connected, Pharmacy › Stock › Import shows **Read photos with: OpenAI / Gemini**; each person's choice is remembered in their browser, and the clinic's **Offer first** setting is the starting choice. If the chosen one fails (down, out of credit, rate limited, refused key, unreadable answer), the other reads the photo and the page says so. **Check key** on the settings page lists the account's models (free) to confirm a key works. Images are reduced in the browser before sending; no patient record is sent. Each person can read 30 photos an hour, and every read is audited (`MEDICINE_PHOTO_READ`, with which AI read it). A clinic with no key sees only CSV import. The server must be able to reach `api.openai.com` and `generativelanguage.googleapis.com` over HTTPS.
+
 ### Deploying with Dokploy
 
 1. Create a **Compose** service from the repository, with compose path `./docker-compose.yml`. Dokploy passes that file explicitly, so the local override (and its host ports) is not used. Port 3000 on the server belongs to Dokploy's own dashboard.

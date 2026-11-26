@@ -8,6 +8,7 @@ import { withClinic } from "@/lib/db";
 import { listStaff } from "@/features/staff/staff.service";
 import { listRoles } from "@/features/staff/roles.service";
 import { formatRelative } from "@/lib/format";
+import { emailEnabled } from "@/lib/email/config";
 import { CreateStaffDialog } from "./StaffDialogs";
 
 export const metadata = { title: "Staff" };
@@ -91,6 +92,8 @@ export default async function StaffPage() {
                   <StatusBadge tone="neutral">Disabled</StatusBadge>
                 ) : s.mustChangePassword ? (
                   <StatusBadge tone="info">Pending sign-in</StatusBadge>
+                ) : emailEnabled() && !s.emailVerified ? (
+                  <StatusBadge tone="warning">Email not confirmed</StatusBadge>
                 ) : (
                   <StatusBadge tone="success">Active</StatusBadge>
                 ),

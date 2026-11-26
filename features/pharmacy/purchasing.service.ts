@@ -3,7 +3,7 @@ import "server-only";
 // Suppliers and purchase orders: draft -> submitted -> approved (by someone
 // holding purchase:approve, never the person who raised it) -> received.
 // Receiving adds the stock through the ledger and is idempotent.
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { drugs, purchaseOrderItems, purchaseOrders, suppliers, users } from "@/lib/db/schema";
 import { AppError } from "@/lib/errors";
@@ -135,7 +135,8 @@ export async function receiveOrder(tx: Tx, clinicId: string, orderId: string, li
       );
       await tx
         .update(purchaseOrderItems)
-        .set({ receivedQuantity: item.receivedQuantity + line.quantity })
+        // Added in SQL: two batches of one order line must both count.
+        .set({ receivedQuantity: sql`${purchaseOrderItems.receivedQuantity} + ${line.quantity}` })
         .where(eq(purchaseOrderItems.id, item.id));
     }
     await tx.update(purchaseOrders).set({ status: "received", receivedBy: actorId, receivedAt: new Date(), updatedAt: new Date() }).where(eq(purchaseOrders.id, orderId));
@@ -151,6 +152,21 @@ export async function listOrders(tx: Tx) {
     .orderBy(desc(purchaseOrders.createdAt))
     .limit(200);
   return rows.map((r) => ({ ...r.order, supplierName: r.supplier }));
+}
+
+/** Approved or received orders with no supplier bill yet: what a new bill can settle. */
+export async function billableOrders(tx: Tx) {
+  return tx
+    .select({ id: purchaseOrders.id, number: purchaseOrders.number, supplierId: purchaseOrders.supplierId, status: purchaseOrders.status })
+    .from(purchaseOrders)
+    .where(
+      and(
+        inArray(purchaseOrders.status, ["approved", "received"]),
+        sql`not exists (select 1 from app.purchase_bills b where b.purchase_order_id = ${purchaseOrders.id})`,
+      ),
+    )
+    .orderBy(desc(purchaseOrders.createdAt))
+    .limit(200);
 }
 
 export async function getOrder(tx: Tx, id: string) {

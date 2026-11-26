@@ -151,6 +151,34 @@ export async function ensureBatch(tx: Tx, clinicId: string, input: { drugId: str
   return batch;
 }
 
+/**
+ * Weighted-average cost after a paid receipt of `units`. An empty cost (a
+ * batch first seen in a stock count or a return) takes the new rate, so it
+ * is valued and debited correctly later; a second purchase of the same batch
+ * at a new rate blends with what is on the shelf. One statement, so it uses
+ * the batch's current quantity, before this receipt is added.
+ */
+async function blendBatchCost(tx: Tx, batchId: string, units: number, cost: Pick<BatchFacts, "unitCost" | "packCost">) {
+  const blend = (column: typeof stockBatches.unitCost | typeof stockBatches.packCost, value: string) =>
+    sql`case when ${column} is null or ${stockBatches.quantity} <= 0 then ${value}::numeric
+             else round((${stockBatches.quantity} * ${column} + ${units} * ${value}::numeric) / (${stockBatches.quantity} + ${units}), 2) end`;
+  await tx
+    .update(stockBatches)
+    .set({
+      ...(cost.unitCost ? { unitCost: blend(stockBatches.unitCost, cost.unitCost) } : {}),
+      ...(cost.packCost ? { packCost: blend(stockBatches.packCost, cost.packCost) } : {}),
+    })
+    .where(eq(stockBatches.id, batchId));
+}
+
+/** The billed cost replaces an estimate (a purchase order's rate) for stock already received. */
+export async function setBatchCost(tx: Tx, batchId: string, unitCost: string, packCost?: string) {
+  await tx
+    .update(stockBatches)
+    .set({ unitCost, ...(packCost ? { packCost } : {}) })
+    .where(eq(stockBatches.id, batchId));
+}
+
 /** Correct a batch's printed MRP. Its stock does not change. */
 export async function setBatchMrp(tx: Tx, batchId: string, mrp: string, packSize: number) {
   const [row] = await tx.update(stockBatches).set({ mrp, packSize }).where(eq(stockBatches.id, batchId)).returning({ id: stockBatches.id, batchNo: stockBatches.batchNo, drugId: stockBatches.drugId });
@@ -180,6 +208,7 @@ export async function receiveStock(tx: Tx, clinicId: string, input: ReceiveInput
   if (input.reason !== "opening" && isExpired(input.expiryDate, today)) throw new AppError(`Batch ${input.batchNo} has already expired.`);
 
   const batch = await ensureBatch(tx, clinicId, input);
+  if (input.unitCost || input.packCost) await blendBatchCost(tx, batch.id, input.quantity, input);
   await moveStock(
     tx,
     clinicId,

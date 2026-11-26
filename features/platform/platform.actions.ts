@@ -27,7 +27,8 @@ import {
   timezoneField,
 } from "@/lib/validation";
 import { onboardClinic, rescueClinicAdmin } from "./onboarding.service";
-import { beginOperatorMfaSetup, finishOperatorMfaSetup, newOperatorRecoveryCodes, resetOperatorMfa } from "./operator-mfa.service";
+import { beginOperatorMfaSetup, finishOperatorMfaSetup, newOperatorRecoveryCodes, resetOperatorMfa, turnOffOperatorMfa } from "./operator-mfa.service";
+import { confirmOperatorEmailCode, sendOperatorEmailCode } from "./operator-email.service";
 import { setClinicPlan, setClinicStatus, updateClinicContact } from "./clinics.service";
 import { createPlan, updatePlan } from "./plans.service";
 import {
@@ -47,6 +48,10 @@ const PROVISIONER_OFF =
 const signInSchema = z.object({
   email: z.string().trim().min(1, "Enter your email"),
   password: z.string().min(1, "Enter your password"),
+  // Without these the two-step code never reached Auth.js, so an operator with
+  // two-step on could not sign in.
+  code: z.string().trim().max(20).optional(),
+  remember: z.literal("on").optional(),
 });
 
 export async function operatorSignInAction(formData: FormData): Promise<ActionResult> {
@@ -314,6 +319,35 @@ export const newOperatorRecoveryCodesAction = platformAction(
       const result = await newOperatorRecoveryCodes(d, operator.id, input.code);
       await audit(d, { action: "MFA_RECOVERY_CODES_RENEWED", targetType: "operator", targetId: operator.id });
       return result;
+    }),
+);
+
+export const sendOperatorEmailCodeAction = platformAction(
+  { name: "platform.sendEmailCode", schema: z.object({}), allowPendingEmail: true },
+  async ({ operator, db, audit }) =>
+    db(async (d) => {
+      const result = await sendOperatorEmailCode(d, operator.id);
+      if (result.status === "sent") await audit(d, { action: "EMAIL_CODE_SENT", targetType: "operator", targetId: operator.id });
+      return result;
+    }),
+);
+
+export const confirmOperatorEmailCodeAction = platformAction(
+  { name: "platform.confirmEmail", schema: codeField, allowPendingEmail: true },
+  async ({ operator, db, audit }, input) =>
+    db(async (d) => {
+      const result = await confirmOperatorEmailCode(d, operator.id, input.code);
+      await audit(d, result.verified ? { action: "EMAIL_VERIFIED", targetType: "operator", targetId: operator.id } : { action: "EMAIL_CODE_FAILED", targetType: "operator", targetId: operator.id, outcome: "denied" });
+      return result;
+    }),
+);
+
+export const turnOffOperatorMfaAction = platformAction(
+  { name: "platform.turnOffTwoStep", schema: codeField },
+  async ({ operator, db, audit }, input) =>
+    db(async (d) => {
+      await turnOffOperatorMfa(d, operator.id, input.code);
+      await audit(d, { action: "MFA_DISABLED", targetType: "operator", targetId: operator.id });
     }),
 );
 
