@@ -29,6 +29,8 @@ User acceptance testing with the pilot clinic, run on the staging server with re
 | 1.3 | Menu shows only your role's screens; typing another screen's address shows "Not available for your role" | ✓ | | |
 | 1.4 | Admin disables an account: that person is signed out on their next click | ✓ | | |
 | 1.5 | Changing your password signs you out on your other devices | | | |
+| 1.6 | On a plan with 1 Doctor: a second doctor account is refused with "contact NuvaLyf"; disabling the first frees the place | ✓ | | |
+| 1.7 | Platform Admin sets the clinic to 3 doctors with an invoice reference: the clinic can add 2 more at once; the change is in the console audit | ✓ | | |
 
 ## 2. Clinic Admin setup
 

@@ -5,6 +5,7 @@ import { requireOperator } from "@/lib/auth/platform-session";
 import { withPlatform } from "@/lib/db";
 import { listPlans } from "@/features/platform/plans.service";
 import { MODULES, OFFERED_MODULE_KEYS, isModuleKey } from "@/lib/access/modules";
+import { roleName, SEAT_ROLE_KEYS } from "@/lib/access/seats";
 import { CreatePlanDialog, EditPlanDialog } from "./PlanForms";
 
 export const metadata = { title: "Plans · Operations console" };
@@ -26,7 +27,7 @@ export default async function PlansPage() {
       <PageHeader
         icon={Layers}
         title="Plans"
-        description="Which optional modules each plan includes. A clinic with no plan has every optional module off."
+        description="Which optional modules each plan includes, and how many staff accounts per role. A clinic with no plan has every optional module off and no account limits."
         actions={canEdit ? <CreatePlanDialog modules={moduleOptions} /> : undefined}
       />
 
@@ -53,7 +54,7 @@ export default async function PlansPage() {
               actions={
                 canEdit ? (
                   <EditPlanDialog
-                    plan={{ id: plan.id, name: plan.name, description: plan.description, isActive: plan.isActive, modules: plan.modules }}
+                    plan={{ id: plan.id, name: plan.name, description: plan.description, isActive: plan.isActive, modules: plan.modules, seatLimits: plan.seatLimits }}
                     modules={moduleOptions}
                   />
                 ) : undefined
@@ -74,6 +75,17 @@ export default async function PlansPage() {
                     </li>
                   );
                 })}
+              </ul>
+              <p className="mt-5 mb-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Staff accounts</p>
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                {SEAT_ROLE_KEYS.map((key) => (
+                  <li key={key} className="flex items-center justify-between">
+                    <span className="text-zinc-700 dark:text-zinc-300">{roleName(key)}</span>
+                    <span className={plan.seatLimits[key] === undefined ? "text-xs text-zinc-400" : "font-medium tabular-nums text-zinc-900 dark:text-zinc-100"}>
+                      {plan.seatLimits[key] ?? "No limit"}
+                    </span>
+                  </li>
+                ))}
               </ul>
             </Panel>
           ))}

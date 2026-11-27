@@ -31,6 +31,9 @@ import { beginOperatorMfaSetup, finishOperatorMfaSetup, newOperatorRecoveryCodes
 import { confirmOperatorEmailCode, sendOperatorEmailCode } from "./operator-email.service";
 import { setClinicPlan, setClinicStatus, updateClinicContact } from "./clinics.service";
 import { createPlan, updatePlan } from "./plans.service";
+import { setClinicSeatLimits, type ClinicSeatInput, type PlanSeatLimits } from "./seats.service";
+import { MAX_SEATS, roleName, SEAT_ROLE_KEYS } from "@/lib/access/seats";
+import type { SystemRoleKey } from "@/lib/access/roles";
 import {
   changeOperatorPassword,
   createOperator,
@@ -214,18 +217,40 @@ export const rescueClinicAdminAction = platformAction(
 // Plans
 // ---------------------------------------------------------------------------
 
+// One field per role, "seat_doctor" and so on: blank for no limit.
+const seatCount = (role: string, min: number) =>
+  z
+    .union([z.literal(""), z.coerce.number({ message: `Enter a number for ${roleName(role)}` }).int(`Whole numbers only for ${roleName(role)}`).min(min, min === 1 ? `A clinic needs at least 1 ${roleName(role)}` : "Cannot be negative").max(MAX_SEATS)])
+    .optional()
+    .transform((v) => (v === "" || v === undefined ? undefined : v));
+type SeatCount = ReturnType<typeof seatCount>;
+const seatFields = Object.fromEntries(SEAT_ROLE_KEYS.map((key) => [`seat_${key}`, seatCount(key, key === "clinic_admin" ? 1 : 0)])) as { [K in `seat_${SystemRoleKey}`]: SeatCount };
+const clinicSeatFields = Object.fromEntries(
+  SEAT_ROLE_KEYS.flatMap((key) => [
+    [`mode_${key}`, z.enum(["plan", "custom", "unlimited"]).default("plan")],
+    [`max_${key}`, seatCount(key, key === "clinic_admin" ? 1 : 0)],
+  ]),
+) as { [K in `mode_${SystemRoleKey}`]: z.ZodDefault<z.ZodEnum<{ plan: "plan"; custom: "custom"; unlimited: "unlimited" }>> } & { [K in `max_${SystemRoleKey}`]: SeatCount };
+const toSeatLimits = (input: object): PlanSeatLimits =>
+  Object.fromEntries(SEAT_ROLE_KEYS.flatMap((key) => {
+    const v = (input as Record<string, unknown>)[`seat_${key}`];
+    return typeof v === "number" ? [[key, v]] : [];
+  }));
+
 const planSchema = z.object({
   name: requiredText(100, "Plan name"),
   description: optionalText(500),
   modules: stringList,
+  ...seatFields,
 });
 
 export const createPlanAction = platformAction(
   { name: "platform.createPlan", role: "platform_admin", schema: planSchema },
   async ({ db, audit }, input) => {
     await db(async (d) => {
-      const plan = await createPlan(d, input);
-      await audit(d, { action: "PLAN_CREATED", targetType: "plan", targetId: plan.id, details: { modules: input.modules } });
+      const seatLimits = toSeatLimits(input);
+      const plan = await createPlan(d, { name: input.name, description: input.description, modules: input.modules, seatLimits });
+      await audit(d, { action: "PLAN_CREATED", targetType: "plan", targetId: plan.id, details: { modules: input.modules, seatLimits } });
     });
   },
 );
@@ -238,13 +263,40 @@ export const updatePlanAction = platformAction(
   },
   async ({ db, audit }, input) => {
     await db(async (d) => {
-      await updatePlan(d, input);
+      const seatLimits = toSeatLimits(input);
+      await updatePlan(d, { id: input.id, name: input.name, description: input.description, modules: input.modules, isActive: input.isActive, seatLimits });
       await audit(d, {
         action: "PLAN_UPDATED",
         targetType: "plan",
         targetId: input.id,
-        details: { modules: input.modules, isActive: input.isActive },
+        details: { modules: input.modules, isActive: input.isActive, seatLimits },
       });
+    });
+  },
+);
+
+/** A clinic's own account limits, e.g. after it buys 2 more doctor accounts. */
+export const setClinicSeatLimitsAction = platformAction(
+  {
+    name: "platform.setClinicSeatLimits",
+    role: "platform_admin",
+    schema: z.object({
+      clinicId: idField,
+      note: optionalText(300),
+      ...clinicSeatFields,
+    }),
+  },
+  async ({ db, audit, operator }, input) => {
+    const values = input as Record<string, unknown>;
+    const limits: ClinicSeatInput = Object.fromEntries(
+      SEAT_ROLE_KEYS.map((key) => [key, { mode: values[`mode_${key}`] as "plan" | "custom" | "unlimited", max: values[`max_${key}`] as number | undefined }]),
+    );
+    return db(async (d) => {
+      const changes = await setClinicSeatLimits(d, input.clinicId, limits, operator.id);
+      if (changes.length > 0) {
+        await audit(d, { action: "CLINIC_SEATS_CHANGED", targetType: "clinic", targetId: input.clinicId, details: { changes, note: input.note } });
+      }
+      return { changed: changes.length };
     });
   },
 );

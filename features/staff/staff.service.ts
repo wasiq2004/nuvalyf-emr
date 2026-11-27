@@ -6,6 +6,7 @@ import { roles, userRoles, users } from "@/lib/db/schema";
 import { AppError, isUniqueViolation } from "@/lib/errors";
 import { generateOneTimePassword, hashPassword } from "@/lib/auth/passwords";
 import { EMAIL_CODE_CLEARED } from "@/features/auth/email-code-rules";
+import { assertSeatsFor } from "./seats.service";
 
 export type StaffInput = {
   firstName: string;
@@ -138,6 +139,8 @@ export async function createStaff(
   actorId: string,
 ): Promise<{ id: string; oneTimePassword: string }> {
   const roleIds = await resolveRoleIds(tx, input.roleKeys);
+  // The plan's account limit for each role (a new account is active).
+  await assertSeatsFor(tx, input.roleKeys);
   const oneTimePassword = generateOneTimePassword();
 
   let userId: string;
@@ -180,6 +183,11 @@ export async function updateStaff(
     if (userId === actorId) throw new AppError("You cannot remove your own Clinic Admin role.");
     if (current.status === "active") await assertKeepsAnAdmin(tx, userId);
   }
+  // A role newly given to an active account takes one of that role's places.
+  if (current.status === "active") {
+    const held = new Set(current.roles.map((r) => r.key));
+    await assertSeatsFor(tx, input.roleKeys.filter((key) => !held.has(key)));
+  }
 
   try {
     await tx
@@ -217,6 +225,10 @@ export async function setStaffStatus(
 
   if (status === "disabled" && current.roles.some((r) => r.key === "clinic_admin")) {
     await assertKeepsAnAdmin(tx, userId);
+  }
+  // Enabling an account again takes a place in each of its roles.
+  if (status === "active" && current.status !== "active") {
+    await assertSeatsFor(tx, current.roles.map((r) => r.key));
   }
 
   await tx

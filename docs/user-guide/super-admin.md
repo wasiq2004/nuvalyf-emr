@@ -33,6 +33,24 @@ A plan decides which optional modules a clinic gets: **Pharmacy**, **Lab**, **Wh
 - **Edit** a plan to change its modules. Changes apply to every clinic on that plan straight away. Untick **Available for new assignments** to retire a plan; clinics already on it keep it.
 - To change a clinic's plan, open the clinic, choose a **Plan** under **Plan & modules** and click **Save plan**.
 
+### Staff accounts per role
+
+A plan also says how many **active** staff accounts a clinic can have for each role: Clinic Admin, Receptionist, Nurse, Doctor, Pharmacist, Lab Technician, Analyst and Auditor. For example, a Basic plan might allow 1 Doctor, 1 Nurse and 1 Receptionist.
+
+- In **New plan** or **Edit**, fill in **Staff accounts per role**. Leave a role blank for no limit; enter **0** for a role the plan does not include. Every clinic needs at least 1 Clinic Admin. The plan card shows the limits.
+- Disabled accounts do not count, so a clinic frees a place by disabling someone who has left. A person with two roles (say Doctor and Clinic Admin) takes a place in each.
+- The clinic sees its limits on its **Staff** page. A role that is full cannot be ticked for a new person, and the clinic is told to contact NuvaLyf.
+
+**When a clinic buys more** (Platform Admin): open the clinic and find **Staff accounts by role**. It shows each role's accounts **In use**, the **Plan**'s limit, and **This clinic**'s setting. For each role choose:
+
+- **As plan:** the plan's limit applies (the default).
+- **Set number:** this clinic's own limit, for example 3 doctors after it pays for 2 more. It replaces the plan's limit for that role and stays if the plan's limits change later.
+- **No limit:** as many as the clinic needs.
+
+Add the invoice or reason under **Reason or invoice reference** and click **Save account limits**. The change, old and new limits and your reference are recorded in the console audit (`CLINIC_SEATS_CHANGED`). It applies at once.
+
+Lowering a limit below what is in use disables nobody: the clinic is shown as **Over the limit** and cannot add more of that role until it is back under. Operators can see the limits; only Platform Admins can change them.
+
 ## Suspending and restoring a clinic
 
 Open the clinic from **Clinics** and click **Suspend clinic**. Enter a **Reason** and confirm. Everyone at that clinic is signed out immediately and cannot sign in until you **Restore clinic**. No data is deleted.

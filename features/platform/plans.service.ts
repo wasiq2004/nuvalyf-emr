@@ -5,6 +5,7 @@ import type { Queryable } from "@/lib/db";
 import { clinics, planModules, plans } from "@/lib/db/schema";
 import { validateModuleSelection } from "@/lib/access/modules";
 import { AppError, isUniqueViolation } from "@/lib/errors";
+import { planSeatLimitsById, replacePlanSeatLimits, type PlanSeatLimits } from "./seats.service";
 
 export type PlanWithModules = {
   id: string;
@@ -12,6 +13,8 @@ export type PlanWithModules = {
   description: string | null;
   isActive: boolean;
   modules: string[];
+  /** Most active accounts per role; a role not listed has no limit. */
+  seatLimits: PlanSeatLimits;
   clinicCount: number;
 };
 
@@ -28,10 +31,12 @@ export async function listPlans(db: Queryable): Promise<PlanWithModules[]> {
     .orderBy(asc(plans.name));
 
   const moduleRows = await db.select().from(planModules);
+  const seats = await planSeatLimitsById(db);
   return rows.map((plan) => ({
     ...plan,
     clinicCount: Number(plan.clinicCount),
     modules: moduleRows.filter((m) => m.planId === plan.id).map((m) => m.module),
+    seatLimits: seats.get(plan.id) ?? {},
   }));
 }
 
@@ -42,7 +47,7 @@ function assertValidModules(modules: string[]) {
 
 export async function createPlan(
   db: Queryable,
-  input: { name: string; description?: string; modules: string[] },
+  input: { name: string; description?: string; modules: string[]; seatLimits?: PlanSeatLimits },
 ): Promise<{ id: string }> {
   assertValidModules(input.modules);
   try {
@@ -54,6 +59,7 @@ export async function createPlan(
       if (input.modules.length > 0) {
         await tx.insert(planModules).values(input.modules.map((module) => ({ planId: plan.id, module })));
       }
+      if (input.seatLimits) await replacePlanSeatLimits(tx, plan.id, input.seatLimits);
       return plan;
     });
   } catch (error) {
@@ -64,7 +70,7 @@ export async function createPlan(
 
 export async function updatePlan(
   db: Queryable,
-  input: { id: string; name: string; description?: string; modules: string[]; isActive: boolean },
+  input: { id: string; name: string; description?: string; modules: string[]; seatLimits?: PlanSeatLimits; isActive: boolean },
 ) {
   assertValidModules(input.modules);
   try {
@@ -80,6 +86,7 @@ export async function updatePlan(
       if (input.modules.length > 0) {
         await tx.insert(planModules).values(input.modules.map((module) => ({ planId: input.id, module })));
       }
+      if (input.seatLimits) await replacePlanSeatLimits(tx, input.id, input.seatLimits);
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new AppError("A plan with this name already exists.");

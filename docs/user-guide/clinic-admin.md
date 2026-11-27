@@ -41,6 +41,10 @@ To add someone:
 
 In the staff list, **Email not confirmed** means that person has not yet entered the code emailed to them at their first sign-in. Changing someone's email asks them to confirm the new address at their next sign-in.
 
+### Accounts on your plan
+
+Your plan sets how many active accounts you can have for some roles, for example 1 Doctor, 1 Nurse and 1 Receptionist. **Accounts on your plan**, at the top of **Staff**, shows each limited role as *in use of allowed*, marked **Full** when every place is taken. A full role cannot be ticked for a new person or added to someone's roles, and enabling a disabled account needs a free place in each of its roles. Disabling someone who has left frees their place. To get more accounts, contact NuvaLyf; the change applies as soon as it is made.
+
 Open a staff member to edit their profile and roles (**Save changes**), **Issue new password** if they forget theirs, **Reset** their two-step sign-in if they lose their phone, or **Disable** their account when they leave. Disabling signs them out at once; their past work stays in the record. **Enable** restores access.
 
 ## Roles & permissions

@@ -9,6 +9,7 @@ import { buttonClass } from "@/components/app/buttons";
 import {
   rescueClinicAdminAction,
   setClinicPlanAction,
+  setClinicSeatLimitsAction,
   setClinicStatusAction,
   updateClinicContactAction,
 } from "@/features/platform/platform.actions";
@@ -183,5 +184,79 @@ export function RescueAdminButton({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+type SeatRow = { key: string; name: string; used: number; planLimit: number | null; mode: "plan" | "custom" | "unlimited"; limit: number | null };
+
+/** A clinic's account limits per role: its plan's, or its own when it buys more. */
+export function ClinicSeatsForm({ clinicId, seats }: { clinicId: string; seats: SeatRow[] }) {
+  const [modes, setModes] = useState<Record<string, SeatRow["mode"]>>(Object.fromEntries(seats.map((s) => [s.key, s.mode])));
+  return (
+    <ActionForm key={JSON.stringify(seats)} action={setClinicSeatLimitsAction} successMessage="Account limits saved" className="space-y-5">
+      <input type="hidden" name="clinicId" value={clinicId} />
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead>
+            <tr className="border-b border-zinc-200 text-left text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:border-zinc-800">
+              <th className="py-2 pr-3 font-semibold">Role</th>
+              <th className="py-2 pr-3 text-right font-semibold">In use</th>
+              <th className="py-2 pr-3 text-right font-semibold">Plan</th>
+              <th className="py-2 font-semibold">This clinic</th>
+            </tr>
+          </thead>
+          <tbody>
+            {seats.map((s) => {
+              const over = s.limit !== null && s.used > s.limit;
+              const full = s.limit !== null && s.used >= s.limit;
+              return (
+                <tr key={s.key} className="border-b border-zinc-100 last:border-0 dark:border-zinc-900">
+                  <td className="py-2.5 pr-3 font-medium text-zinc-900 dark:text-zinc-100">{s.name}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">
+                    <span className={over ? "font-semibold text-red-600 dark:text-red-400" : full ? "font-semibold text-amber-700 dark:text-amber-400" : undefined}>
+                      {s.limit === null ? s.used : `${s.used} / ${s.limit}`}
+                    </span>
+                  </td>
+                  <td className="py-2.5 pr-3 text-right text-zinc-500 tabular-nums">{s.planLimit ?? "No limit"}</td>
+                  <td className="py-2.5">
+                    <div className="flex items-center gap-2">
+                      <select
+                        name={`mode_${s.key}`}
+                        aria-label={`${s.name} limit`}
+                        value={modes[s.key]}
+                        onChange={(e) => setModes((m) => ({ ...m, [s.key]: e.target.value as SeatRow["mode"] }))}
+                        className="h-9 rounded-lg border border-zinc-200 bg-white px-2 text-sm dark:border-zinc-800 dark:bg-zinc-950"
+                      >
+                        <option value="plan">As plan</option>
+                        <option value="custom">Set number</option>
+                        <option value="unlimited">No limit</option>
+                      </select>
+                      {modes[s.key] === "custom" && (
+                        <TextInput
+                          name={`max_${s.key}`}
+                          type="number"
+                          inputMode="numeric"
+                          aria-label={`${s.name} accounts`}
+                          min={s.key === "clinic_admin" ? 1 : 0}
+                          max={10000}
+                          required
+                          defaultValue={s.mode === "custom" ? (s.limit ?? "") : (s.planLimit ?? Math.max(s.used, 1))}
+                          className="h-9 w-24"
+                        />
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Field label="Reason or invoice reference" name="note" hint="Recorded in the audit trail with the change, e.g. “Invoice 2026-114: 2 more doctors”.">
+        <TextInput name="note" maxLength={300} />
+      </Field>
+      <p className="text-xs text-zinc-500">Lowering a limit below what is in use disables nobody: the clinic cannot add more of that role until it is back under the limit.</p>
+      <SubmitButton variant="secondary">Save account limits</SubmitButton>
+    </ActionForm>
   );
 }

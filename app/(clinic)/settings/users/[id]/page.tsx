@@ -8,6 +8,8 @@ import { requireClinic } from "@/lib/auth/clinic-session";
 import { withClinic } from "@/lib/db";
 import { getStaff } from "@/features/staff/staff.service";
 import { listRoles } from "@/features/staff/roles.service";
+import { getSeatUsage } from "@/features/staff/seats.service";
+import { fullReason } from "@/lib/access/seats";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { ReissuePasswordDialog, ResetTwoStepButton } from "../StaffDialogs";
 import { EditStaffForm, StaffStatusButton } from "./StaffControls";
@@ -19,8 +21,8 @@ export default async function StaffDetailPage({ params }: { params: Promise<{ id
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
 
-  const [member, roles] = await withClinic({ clinicId: ctx.clinicId, userId: ctx.userId }, (tx) =>
-    Promise.all([getStaff(tx, id), listRoles(tx)]),
+  const [member, roles, seats] = await withClinic({ clinicId: ctx.clinicId, userId: ctx.userId }, (tx) =>
+    Promise.all([getStaff(tx, id), listRoles(tx), getSeatUsage(tx)]),
   );
   if (!member) notFound();
 
@@ -92,7 +94,7 @@ export default async function StaffDetailPage({ params }: { params: Promise<{ id
             registrationCouncil: member.registrationCouncil ?? "",
             roles: member.roles.map((r) => r.key),
           }}
-          roleOptions={roles.map((r) => ({ key: r.key, name: r.name, description: r.description }))}
+          roleOptions={roles.map((r) => ({ key: r.key, name: r.name, description: r.description, full: fullReason(seats.find((s) => s.key === r.key)) }))}
         />
       </Panel>
     </PageShell>

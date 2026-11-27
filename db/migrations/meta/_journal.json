@@ -211,6 +211,13 @@
       "when": 1795717371661,
       "tag": "0029_clinic_ai_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795763514086,
+      "tag": "0030_role_account_limits",
+      "breakpoints": true
     }
   ]
 }

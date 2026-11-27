@@ -10,9 +10,10 @@ import { isProvisionerConfigured, withPlatform, withProvisioner } from "@/lib/db
 import { getClinic } from "@/features/platform/clinics.service";
 import { listPlans } from "@/features/platform/plans.service";
 import { listClinicAdmins } from "@/features/platform/onboarding.service";
+import { getClinicSeats } from "@/features/platform/seats.service";
 import { MODULES, isModuleKey } from "@/lib/access/modules";
 import { formatDate, formatDateTime, formatRelative, PLATFORM_TIMEZONE } from "@/lib/format";
-import { ClinicContactForm, ClinicPlanForm, ClinicStatusControl, RescueAdminButton } from "./ClinicControls";
+import { ClinicContactForm, ClinicPlanForm, ClinicSeatsForm, ClinicStatusControl, RescueAdminButton } from "./ClinicControls";
 
 export const metadata = { title: "Clinic · Operations console" };
 
@@ -23,6 +24,8 @@ export default async function ClinicDetailPage({ params }: { params: Promise<{ i
 
   const [clinic, plans] = await withPlatform((db) => Promise.all([getClinic(db, id), listPlans(db)]));
   if (!clinic) notFound();
+  const seats = await withPlatform((db) => getClinicSeats(db, clinic.id));
+  const overLimit = seats.filter((s) => s.limit !== null && s.used > s.limit);
 
   const provisioner = isProvisionerConfigured();
   const isPlatformAdmin = operator.role === "platform_admin";
@@ -94,6 +97,31 @@ export default async function ClinicDetailPage({ params }: { params: Promise<{ i
           />
         </Panel>
       </div>
+
+      <Panel
+        title="Staff accounts by role"
+        description={`Active accounts in use against the clinic's limits. ${clinic.planName ? `Plan: ${clinic.planName}.` : "No plan: no limits unless set here."} Set a number here when the clinic buys more; it replaces the plan's limit for that role.`}
+      >
+        {overLimit.length > 0 && (
+          <p className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
+            Over the limit: {overLimit.map((s) => `${s.name} ${s.used} / ${s.limit}`).join(", ")}. Nobody was disabled; the clinic cannot add more of these until it is back under.
+          </p>
+        )}
+        {isPlatformAdmin ? (
+          <ClinicSeatsForm clinicId={clinic.id} seats={seats} />
+        ) : (
+          <DataTable
+            rows={seats}
+            rowKey={(s) => s.key}
+            columns={[
+              { key: "role", header: "Role", cell: (s) => <span className="font-medium">{s.name}</span> },
+              { key: "used", header: "In use", align: "right", cell: (s) => (s.limit === null ? s.used : `${s.used} / ${s.limit}`) },
+              { key: "plan", header: "Plan", align: "right", cell: (s) => s.planLimit ?? "No limit" },
+              { key: "mine", header: "This clinic", cell: (s) => (s.mode === "plan" ? "As plan" : s.mode === "unlimited" ? "No limit" : s.limit) },
+            ]}
+          />
+        )}
+      </Panel>
 
       <Panel flush title="Clinic administrators" description="The rescue path re-issues a one-time password to a locked-out administrator.">
         {!provisioner ? (

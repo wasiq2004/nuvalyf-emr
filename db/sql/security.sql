@@ -135,6 +135,9 @@ GRANT SELECT, UPDATE ON platform.clinics TO medflow_platform;
 GRANT SELECT, INSERT, UPDATE ON platform.operators TO medflow_platform;
 GRANT SELECT, INSERT ON platform.audit_events TO medflow_platform;
 GRANT SELECT ON platform.clinic_usage TO medflow_platform;
+-- Account limits per role: plans and per-clinic limits, set by the platform.
+GRANT SELECT, INSERT, UPDATE, DELETE ON platform.plan_seat_limits, platform.clinic_seat_limits TO medflow_platform;
+GRANT SELECT ON platform.clinic_role_usage TO medflow_platform;
 
 -- Onboarding creates the clinic and its first admin in one transaction.
 GRANT SELECT, INSERT ON platform.clinics TO medflow_provisioner;
@@ -144,6 +147,8 @@ GRANT INSERT ON platform.audit_events TO medflow_provisioner;
 -- The clinic app reads only what it needs to resolve a clinic and its modules.
 GRANT SELECT (id, name, code, status, plan_id) ON platform.clinics TO medflow_app;
 GRANT SELECT ON platform.plan_modules TO medflow_app;
+-- Its own account limits only (the view filters to the session's clinic).
+GRANT SELECT ON platform.current_clinic_seat_limits TO medflow_app;
 GRANT SELECT (id, name) ON platform.plans TO medflow_app;
 
 -- ---------------------------------------------------------------------------

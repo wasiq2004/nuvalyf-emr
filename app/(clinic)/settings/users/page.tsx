@@ -7,6 +7,8 @@ import { requireClinic } from "@/lib/auth/clinic-session";
 import { withClinic } from "@/lib/db";
 import { listStaff } from "@/features/staff/staff.service";
 import { listRoles } from "@/features/staff/roles.service";
+import { getSeatUsage } from "@/features/staff/seats.service";
+import { fullReason, isFull, isOver, seatText } from "@/lib/access/seats";
 import { formatRelative } from "@/lib/format";
 import { emailEnabled } from "@/lib/email/config";
 import { CreateStaffDialog } from "./StaffDialogs";
@@ -15,9 +17,11 @@ export const metadata = { title: "Staff" };
 
 export default async function StaffPage() {
   const ctx = await requireClinic({ permission: "staff:manage" });
-  const [staff, roles] = await withClinic({ clinicId: ctx.clinicId, userId: ctx.userId }, (tx) =>
-    Promise.all([listStaff(tx), listRoles(tx)]),
+  const [staff, roles, seats] = await withClinic({ clinicId: ctx.clinicId, userId: ctx.userId }, (tx) =>
+    Promise.all([listStaff(tx), listRoles(tx), getSeatUsage(tx)]),
   );
+  const limited = seats.filter((s) => s.limit !== null);
+  const fullText = (key: string) => fullReason(seats.find((s) => s.key === key));
 
   const active = staff.filter((s) => s.status === "active").length;
   const doctorsWithoutReg = staff.filter(
@@ -34,10 +38,33 @@ export default async function StaffPage() {
         actions={
           <CreateStaffDialog
             clinicCode={ctx.clinicCode}
-            roleOptions={roles.map((r) => ({ key: r.key, name: r.name, description: r.description }))}
+            roleOptions={roles.map((r) => ({ key: r.key, name: r.name, description: r.description, full: fullText(r.key) }))}
           />
         }
       />
+
+      {limited.length > 0 && (
+        <Panel title="Accounts on your plan" description="Active accounts per role against what your plan allows. Disabling an account frees its place. To add more, contact NuvaLyf.">
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {limited.map((s) => (
+              <li
+                key={s.key}
+                className={
+                  isOver(s)
+                    ? "flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm dark:border-red-900 dark:bg-red-950/40"
+                    : "flex items-center justify-between rounded-xl border border-zinc-200 px-4 py-3 text-sm dark:border-zinc-800"
+                }
+              >
+                <span className="font-medium text-zinc-900 dark:text-zinc-100">{s.name}</span>
+                <span className="flex items-center gap-2">
+                  <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{seatText(s)}</span>
+                  {isOver(s) ? <StatusBadge tone="danger">Over limit</StatusBadge> : isFull(s) ? <StatusBadge tone="warning">Full</StatusBadge> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       <div className="grid gap-5 sm:grid-cols-3">
         <StatCard label="Active accounts" value={active} icon={Users} hint={`${staff.length - active} disabled`} />

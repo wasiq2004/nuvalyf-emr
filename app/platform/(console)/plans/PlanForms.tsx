@@ -4,6 +4,7 @@ import { Pencil, Plus } from "lucide-react";
 import { ActionForm, CheckboxCard, Field, SubmitButton, TextArea, TextInput } from "@/components/app/form";
 import { FormDialog } from "@/components/app/dialogs";
 import { createPlanAction, updatePlanAction } from "@/features/platform/platform.actions";
+import { roleName, SEAT_ROLE_KEYS } from "@/lib/access/seats";
 
 type ModuleOption = { key: string; name: string; description: string; requires: string[] };
 
@@ -13,7 +14,27 @@ type PlanValues = {
   description: string | null;
   isActive: boolean;
   modules: string[];
+  seatLimits: Partial<Record<string, number>>;
 };
+
+/** Most active accounts per role; blank for no limit. */
+function SeatLimitFields({ limits }: { limits: Partial<Record<string, number>> }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Staff accounts per role</p>
+      <p className="text-xs text-zinc-500">
+        The most active accounts a clinic on this plan can have for each role. Leave blank for no limit. A clinic can be given more on its own page, when it buys them.
+      </p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {SEAT_ROLE_KEYS.map((key) => (
+          <Field key={key} label={roleName(key)} name={`seat_${key}`}>
+            <TextInput name={`seat_${key}`} type="number" inputMode="numeric" min={key === "clinic_admin" ? 1 : 0} max={10000} defaultValue={limits[key] ?? ""} placeholder="No limit" />
+          </Field>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function ModuleCheckboxes({ modules, selected }: { modules: ModuleOption[]; selected: string[] }) {
   return (
@@ -40,7 +61,7 @@ export function CreatePlanDialog({ modules }: { modules: ModuleOption[] }) {
   return (
     <FormDialog
       title="New plan"
-      description="Plans decide which optional modules a clinic can use."
+      description="Plans decide which optional modules a clinic can use, and how many staff accounts it can have for each role."
       wide
       trigger={
         <>
@@ -57,6 +78,7 @@ export function CreatePlanDialog({ modules }: { modules: ModuleOption[] }) {
             <TextArea name="description" rows={2} />
           </Field>
           <ModuleCheckboxes modules={modules} selected={[]} />
+          <SeatLimitFields limits={{}} />
           <SubmitButton className="w-full">Create plan</SubmitButton>
         </ActionForm>
       )}
@@ -88,6 +110,7 @@ export function EditPlanDialog({ plan, modules }: { plan: PlanValues; modules: M
             <TextArea name="description" rows={2} defaultValue={plan.description ?? ""} />
           </Field>
           <ModuleCheckboxes modules={modules} selected={plan.modules} />
+          <SeatLimitFields limits={plan.seatLimits} />
           <CheckboxCard
             name="isActive"
             value="on"

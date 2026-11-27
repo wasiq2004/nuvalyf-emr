@@ -27,6 +27,27 @@ export const planModules = platformSchema.table(
   (t) => [primaryKey({ columns: [t.planId, t.module] })],
 );
 
+/**
+ * The most active staff accounts a plan allows for a role (e.g. 1 doctor).
+ * No row for a role: no limit. A clinic's own limit replaces this one.
+ */
+export const planSeatLimits = platformSchema.table(
+  "plan_seat_limits",
+  {
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => plans.id, { onDelete: "cascade" }),
+    roleKey: varchar("role_key", { length: 50 }).notNull(),
+    maxUsers: integer("max_users").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.planId, t.roleKey] }),
+    check("plan_seat_limits_max_check", sql`${t.maxUsers} BETWEEN 0 AND 10000`),
+    // A clinic always needs its administrator.
+    check("plan_seat_limits_admin_check", sql`${t.roleKey} <> 'clinic_admin' OR ${t.maxUsers} >= 1`),
+  ],
+);
+
 export const clinics = platformSchema.table(
   "clinics",
   {
@@ -92,6 +113,29 @@ export const operators = platformSchema.table(
   ],
 );
 
+/**
+ * A clinic's own limit for a role, set by the platform when it buys more (or
+ * fewer) accounts; it replaces the plan's limit for that role. maxUsers null:
+ * no limit. No row: the plan's limit applies.
+ */
+export const clinicSeatLimits = platformSchema.table(
+  "clinic_seat_limits",
+  {
+    clinicId: uuid("clinic_id")
+      .notNull()
+      .references(() => clinics.id, { onDelete: "cascade" }),
+    roleKey: varchar("role_key", { length: 50 }).notNull(),
+    maxUsers: integer("max_users"),
+    updatedBy: uuid("updated_by"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clinicId, t.roleKey] }),
+    check("clinic_seat_limits_max_check", sql`${t.maxUsers} IS NULL OR ${t.maxUsers} BETWEEN 0 AND 10000`),
+    check("clinic_seat_limits_admin_check", sql`${t.roleKey} <> 'clinic_admin' OR ${t.maxUsers} IS NULL OR ${t.maxUsers} >= 1`),
+  ],
+);
+
 /** Append-only (trigger in db/sql/security.sql). */
 export const platformAuditEvents = platformSchema.table(
   "audit_events",
@@ -122,5 +166,27 @@ export const clinicUsage = platformSchema
     staffTotal: integer("staff_total").notNull(),
     staffActive: integer("staff_active").notNull(),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
+  })
+  .existing();
+
+/** Active staff accounts per clinic and role (db/sql/views.sql). Counts only. */
+export const clinicRoleUsage = platformSchema
+  .view("clinic_role_usage", {
+    clinicId: uuid("clinic_id").notNull(),
+    roleKey: varchar("role_key", { length: 50 }).notNull(),
+    activeUsers: integer("active_users").notNull(),
+  })
+  .existing();
+
+/**
+ * The signed-in clinic's account limits, plan and own limits combined
+ * (db/sql/views.sql). The only way the clinic role reads them: it sees its
+ * own clinic's row and no other. maxUsers null: no limit; a role not listed:
+ * no limit.
+ */
+export const currentClinicSeatLimits = platformSchema
+  .view("current_clinic_seat_limits", {
+    roleKey: varchar("role_key", { length: 50 }).notNull(),
+    maxUsers: integer("max_users"),
   })
   .existing();
