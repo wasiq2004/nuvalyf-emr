@@ -21,6 +21,10 @@ const nextConfig: NextConfig = {
     },
     // proxy.ts buffers each request body; past this limit it is cut short.
     proxyClientMaxBodySize: "11mb",
+    // Docker builds start from a clean layer, so the build cache is never read
+    // again: writing it cost ~75 s and extra memory on the server, enough to
+    // push a small deploy server over its limit.
+    turbopackFileSystemCacheForBuild: false,
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
